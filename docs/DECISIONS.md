@@ -91,3 +91,9 @@ Steuerzeichen und in OneDrive verbotene Zeichen; leere Segmente werden entfernt.
 Bei HTTP 429 und 503 wird `Retry-After` (Sekunden oder HTTP-Datum, ohne Angabe 5 s) beachtet, aber nur bis 30 s;
 verlangt Graph länger, geht sofort ein Fehler mit der Wartezeit an Claude. Höchstens 3 Versuche je Anfrage. Außerdem:
 Bei HTTP 401 wird das Access-Token einmal erneuert und die Anfrage wiederholt, erst danach startet der Reauth-Flow.
+
+## D17 – Options-Flow vorgezogen
+Der Options-Flow kommt nicht erst mit M5, sondern schrittweise: Tool-Schalter (D10), Aufbewahrung des Audit-Logs (D9)
+und ggf. Wechsel des erlaubten Benutzers in M3; Ausnahmen vom Bestätigungscode (D8) in M4 zusammen mit dem
+Bestätigungscode. Grund: Die ORGANIZE-Tools aus M4 sind standardmäßig aus und wären ohne Schalter bis M5 nicht nutzbar.
+M5 reiht nur noch das DELETE-Tool ein.

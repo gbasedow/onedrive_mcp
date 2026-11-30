@@ -60,7 +60,7 @@ getrennter OAuth2-Authentifizierung – in Microsoft-Graph-Aufrufe gegen OneDriv
 (`folder`/`file`/`other`), Größe, Änderungsdatum und ID; `truncated: true`
 heißt, dass es weitere Einträge gibt.
 
-Jedes Tool wird einzeln aktivierbar/deaktivierbar sein (Schalter ab M5).
+Jedes Tool wird einzeln aktivierbar/deaktivierbar sein (Schalter ab M3).
 Standardmäßig sind nur die Lese-Tools aktiv.
 
 ## Installation
