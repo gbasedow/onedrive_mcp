@@ -1,9 +1,10 @@
-"""Setup/Unload (M1): gespeichertes Token prüfen und bei Bedarf erneuern."""
+"""Setup/Unload/Entfernen: Token prüfen bzw. erneuern, erlaubter Benutzer Pflicht (D13), Audit-Log-Speicher."""
 
 from __future__ import annotations
 
 import time
 from http import HTTPStatus
+from typing import Any
 
 import pytest
 from aiohttp import ClientError
@@ -13,8 +14,9 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
 from custom_components.onedrive_mcp.const import DOMAIN, OAUTH2_TOKEN
+from custom_components.onedrive_mcp.storage import audit_store_key
 
-from .conftest import CLIENT_ID, CLIENT_SECRET, token_data
+from .conftest import CLIENT_ID, CLIENT_SECRET, entry_data, token_data
 
 pytestmark = pytest.mark.usefixtures("setup_credentials")
 
@@ -34,7 +36,7 @@ async def test_setup_and_unload_valid_token(
 
     assert config_entry.state is ConfigEntryState.LOADED
     assert aioclient_mock.call_count == 0
-    assert config_entry.runtime_data.token["access_token"] == "mock-access-token"
+    assert config_entry.runtime_data.session.token["access_token"] == "mock-access-token"
 
     assert await hass.config_entries.async_unload(config_entry.entry_id)
     await hass.async_block_till_done()
@@ -122,7 +124,7 @@ async def test_credentials_removed(hass: HomeAssistant, aioclient_mock: AiohttpC
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id="0123456789abcdef",
-        data={"auth_implementation": "gibt-es-nicht", "token": token_data()},
+        data={**entry_data("user-id"), "auth_implementation": "gibt-es-nicht"},
     )
     entry.add_to_hass(hass)
 
@@ -131,3 +133,34 @@ async def test_credentials_removed(hass: HomeAssistant, aioclient_mock: AiohttpC
 
     assert entry.state is ConfigEntryState.SETUP_ERROR
     assert aioclient_mock.call_count == 0
+
+
+async def test_entry_without_allowed_user(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    """Entry aus 0.0.2 (M1) ohne erlaubten Benutzer: Setup-Fehler mit Hinweis auf Neu-Einrichtung, kein Graph-Zugriff."""
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="0123456789abcdef", data={"auth_implementation": DOMAIN, "token": token_data()})
+    entry.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    assert entry.reason is not None
+    assert "0.0.2" in entry.reason
+    assert aioclient_mock.call_count == 0
+    assert not hass.config_entries.flow.async_progress()  # kein Reauth: der hilft hier nicht
+
+
+async def test_audit_saved_on_unload_and_removed_with_entry(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, hass_storage: dict[str, Any]
+) -> None:
+    """Unload schreibt das Audit-Log sofort; Entfernen des Entries löscht es."""
+    key = audit_store_key(loaded_entry.entry_id)
+    loaded_entry.runtime_data.audit.audit.record(tool="onedrive_list", level="read", outcome="ok", path="/", count=0)
+
+    assert await hass.config_entries.async_unload(loaded_entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass_storage[key]["data"]["entries"][0]["tool"] == "onedrive_list"
+
+    await hass.config_entries.async_remove(loaded_entry.entry_id)
+    await hass.async_block_till_done()
+    assert key not in hass_storage

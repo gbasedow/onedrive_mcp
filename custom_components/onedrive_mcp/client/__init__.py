@@ -1,0 +1,1 @@
+"""Zugriff auf Microsoft Graph."""

@@ -12,12 +12,25 @@
       "wrong_account": "Du hast dich mit einem anderen Microsoft-Konto angemeldet. Bitte mit dem Konto anmelden, dessen OneDrive eingerichtet wurde."
     },
     "create_entry": {
-      "default": "Erfolgreich bei Microsoft angemeldet."
+      "default": "Erfolgreich bei Microsoft angemeldet. Die Verbindungs-URL für Claude steht unter „Konfigurieren“."
+    },
+    "error": {
+      "invalid_user": "Bitte einen aktiven Home-Assistant-Benutzer auswählen."
     },
     "initiate_flow": {
       "user": "Mit Microsoft anmelden"
     },
     "step": {
+      "allowed_user": {
+        "title": "Erlaubter Home-Assistant-Benutzer",
+        "description": "Nur die Zugriffstokens dieses Benutzers dürfen den MCP-Endpunkt nutzen; alle anderen Benutzer werden abgewiesen. Empfohlen: ein eigener Benutzer ohne Administratorrechte.",
+        "data": {
+          "allowed_user": "Benutzer"
+        },
+        "data_description": {
+          "allowed_user": "Für Claude Code als dieser Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), oder beim Hinzufügen des Connectors in claude.ai als dieser Benutzer anmelden."
+        }
+      },
       "pick_implementation": {
         "data": {
           "implementation": "Anwendungsanmeldedaten"
@@ -30,6 +43,19 @@
       "reauth_confirm": {
         "description": "Der Zugriff auf dein OneDrive ist abgelaufen oder wurde widerrufen. Bitte melde dich erneut bei Microsoft an.",
         "title": "OneDrive MCP erneut anmelden"
+      }
+    }
+  },
+  "exceptions": {
+    "missing_allowed_user": {
+      "message": "Dieser Eintrag stammt aus Version 0.0.2 und hat keinen erlaubten Home-Assistant-Benutzer. Bitte löschen und OneDrive MCP neu hinzufügen."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "**Verbindungs-URL:** `{url}`\n\n**claude.ai:** Benutzerdefinierten Connector mit dieser URL anlegen und als erlaubter Home-Assistant-Benutzer anmelden.\n\n**Claude Code:** Als erlaubter Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), dann ausführen:\n\n`{claude_code}`\n\nTool-Schalter, Bestätigung und Audit-Log-Einstellungen folgen in späteren Versionen. Voreinstellung: nur lesende Tools.",
+        "title": "MCP-Zugriff"
       }
     }
   }

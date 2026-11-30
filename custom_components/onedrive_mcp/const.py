@@ -1,7 +1,7 @@
 """Constants for the OneDrive MCP integration.
 
-Stand M1: OAuth2-Konstanten werden verwendet (config_flow.py, application_credentials.py); die Options-Konstanten
-sind Entwürfe für M2+ – siehe SPEC.md und docs/OFFENE-PUNKTE.md.
+Stand M2: OAuth2, erlaubter Benutzer, Graph-Client, MCP-Endpunkt, onedrive_list und minimales Audit-Log. Die
+Options-Konstanten für Tool-Schalter, Bestätigung und Aufbewahrung sind Entwürfe für M3–M5 (SPEC.md Abschnitt 7).
 """
 
 from __future__ import annotations
@@ -20,14 +20,29 @@ OAUTH2_AUTHORIZE: Final = "https://login.microsoftonline.com/consumers/oauth2/v2
 OAUTH2_TOKEN: Final = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"  # noqa: S105 - URL, kein Secret
 GRAPH_BASE_URL: Final = "https://graph.microsoft.com/v1.0"
 OAUTH2_SCOPES: Final = ("Files.ReadWrite.All", "offline_access", "openid")
-# Zeitlimit für einzelne Graph-Aufrufe (M1: nur GET /me/drive im Config-Flow).
+# Zeitlimit für einen einzelnen Graph-Aufruf.
 GRAPH_TIMEOUT_S: Final = 30
+# Drosselung durch Graph (HTTP 429/503 mit Retry-After, D16): höchstens so viele Versuche je Anfrage, und nur gewartet,
+# wenn Microsoft höchstens so lange Wartezeit verlangt; sonst sofort Fehler an Claude.
+GRAPH_MAX_ATTEMPTS: Final = 3
+GRAPH_MAX_RETRY_AFTER_S: Final = 30
+# Wartezeit, wenn Graph drosselt, aber kein (lesbares) Retry-After mitschickt.
+GRAPH_DEFAULT_RETRY_AFTER_S: Final = 5
 
 DEFAULT_TITLE: Final = "OneDrive MCP"
 
-# --------------------------------------------------------------------------- entry data / options (Entwurf)
+# --------------------------------------------------------------------------- MCP-Endpunkt und Tools
 
-SECTION_SERVER: Final = "server"
+# Obergrenze für einen Tool-Aufruf; reicht für mehrere Graph-Seiten inklusive Wartezeiten bei Drosselung.
+TOOL_CALL_TIMEOUT_S: Final = 120.0
+# onedrive_list (D15)
+LIST_DEFAULT_LIMIT: Final = 100
+LIST_MAX_LIMIT: Final = 1000
+# Einträge je Graph-Seite ($top) beim Auflisten.
+LIST_PAGE_SIZE: Final = 200
+
+# --------------------------------------------------------------------------- entry data / options
+
 # HA-Benutzer, dessen Access-Token der MCP-Endpunkt zulässt (analog gmx_mail_mcp D9); alle anderen 403.
 CONF_ALLOWED_USER: Final = "allowed_user"
 # Namen der eingeschalteten MCP-Tools (analog gmx_mail_mcp D12). Fehlt der Eintrag: nur Stufe READ an.

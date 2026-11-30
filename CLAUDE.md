@@ -17,13 +17,14 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
 `docs/DECISIONS.md` (D1–D12), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **M1 abgeschlossen** (OAuth2-Spike, 0.0.2):
-- `config_flow.py` (OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Reauth),
-  `application_credentials.py`, `manifest.json` mit `config_flow: true`.
-- `__init__.py` baut eine `OAuth2Session` auf und prüft/erneuert das Token.
-- Noch kein HTTP-Endpunkt, keine Tools, kein Options-Flow.
+Architektur siehe `SPEC.md`. Aktueller Stand: **M2 abgeschlossen** (0.1.0):
+- `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
+  Reauth; Options-Dialog zeigt nur Verbindungsdaten.
+- `http.py` + `auth.py` (Endpunkt), `mcp/protocol.py`, `mcp/registry.py`, `mcp/tools/list_folder.py`
+  (`onedrive_list`, D15), `client/graph.py` (D16), `audit.py` + `storage.py` (minimales Audit-Log, D14).
+- Noch nicht: weitere Tools, `onedrive_get_audit_log`, Tool-Schalter/Optionen, Bestätigungscode.
 
-Nächster Schritt: M2 laut `SPEC.md` Abschnitt 7 – Vorgehen vorher mit dem Nutzer abstimmen.
+Nächster Schritt: M3 laut `SPEC.md` Abschnitt 7 – Vorgehen vorher mit dem Nutzer abstimmen.
 
 ## 3. Arbeitsregeln
 

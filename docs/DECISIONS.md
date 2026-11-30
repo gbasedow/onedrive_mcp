@@ -67,3 +67,27 @@ Deutsch (HA-Standard, keine besondere Präferenz des Nutzers).
 Planung (dieses Dokument + SPEC.md + CLAUDE.md + Startprompt) im Chat, die eigent-
 liche Implementierung erfolgt in Claude Code, in Meilensteinen – analog zu
 gmx_mail_mcp.
+
+## D13 – Erlaubter HA-Benutzer im Config-Flow (M2)
+Der erlaubte HA-Benutzer (`CONF_ALLOWED_USER`, D3) wird im Config-Flow direkt nach dem Microsoft-Login gewählt
+(Schritt `allowed_user`), wie bei gmx_mail_mcp. Auswahl: aktive, nicht systemeigene Benutzer, Nicht-Administratoren
+zuerst. Breaking Change gegenüber 0.0.2: Einträge ohne erlaubten Benutzer starten nicht (`ConfigEntryError` mit
+Hinweis); keine Migration, Eintrag löschen und neu einrichten. Beim Reauth bleibt der Benutzer erhalten.
+
+## D14 – Minimales Audit-Log ab M2
+Jeder `tools/call` eines vorhandenen, eingeschalteten Tools wird festgehalten (alle Stufen, auch READ): Zeit (UTC),
+Tool, Stufe, Ergebnis (`ok`, `error`, `internal_error`, `cancelled`), Pfad (bereinigt, max. 400 Zeichen), Anzahl,
+HA-Benutzer-ID, kurzer Fehlercode. Nie Dateiinhalte oder Tokens. Speicher: `.storage/onedrive_mcp.<entry_id>.audit`,
+90 Tage, höchstens 5000 Einträge; wird mit dem Eintrag gelöscht. `onedrive_get_audit_log` und einstellbare
+Aufbewahrung folgen in M3.
+
+## D15 – `onedrive_list(path, limit)`
+Erstes Tool. `path` ab der OneDrive-Wurzel (Standard `/`), `limit` 1–1000 (Standard 100). Pfade ohne `.`/`..`,
+Steuerzeichen und in OneDrive verbotene Zeichen; leere Segmente werden entfernt. Seitenweise über
+`@odata.nextLink` (nur Graph-Host erlaubt). Ausgabe als JSON: `path`, `count`, `truncated`, `items` mit `name`,
+`type`, `size`, `modified`, `id`, bei Ordnern `child_count`.
+
+## D16 – Drosselung durch Microsoft Graph
+Bei HTTP 429 und 503 wird `Retry-After` (Sekunden oder HTTP-Datum, ohne Angabe 5 s) beachtet, aber nur bis 30 s;
+verlangt Graph länger, geht sofort ein Fehler mit der Wartezeit an Claude. Höchstens 3 Versuche je Anfrage. Außerdem:
+Bei HTTP 401 wird das Access-Token einmal erneuert und die Anfrage wiederholt, erst danach startet der Reauth-Flow.

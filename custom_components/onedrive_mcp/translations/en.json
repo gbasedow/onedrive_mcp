@@ -12,12 +12,25 @@
       "wrong_account": "You signed in with a different Microsoft account. Please sign in with the account whose OneDrive was configured."
     },
     "create_entry": {
-      "default": "Successfully authenticated with Microsoft."
+      "default": "Successfully signed in with Microsoft. The connection URL for Claude is shown under Configure."
+    },
+    "error": {
+      "invalid_user": "Please select an active Home Assistant user."
     },
     "initiate_flow": {
       "user": "Sign in with Microsoft"
     },
     "step": {
+      "allowed_user": {
+        "title": "Allowed Home Assistant user",
+        "description": "Only this user's access tokens may use the MCP endpoint; all other users are rejected. Recommended: a dedicated user without administrator rights.",
+        "data": {
+          "allowed_user": "User"
+        },
+        "data_description": {
+          "allowed_user": "Create a long-lived access token as this user (Profile > Security) for Claude Code, or sign in as this user when adding the connector in claude.ai."
+        }
+      },
       "pick_implementation": {
         "data": {
           "implementation": "Application credentials"
@@ -30,6 +43,19 @@
       "reauth_confirm": {
         "description": "Access to your OneDrive has expired or was revoked. Please sign in with Microsoft again.",
         "title": "Re-authenticate OneDrive MCP"
+      }
+    }
+  },
+  "exceptions": {
+    "missing_allowed_user": {
+      "message": "This entry was created by version 0.0.2 and has no allowed Home Assistant user. Delete it and add OneDrive MCP again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "description": "**Connection URL:** `{url}`\n\n**claude.ai:** Add a custom connector with this URL and sign in as the allowed Home Assistant user.\n\n**Claude Code:** As the allowed user, create a long-lived access token (Profile > Security), then run:\n\n`{claude_code}`\n\nTool switches, confirmation and audit log settings follow in later versions. Default: read-only tools only.",
+        "title": "MCP access"
       }
     }
   }

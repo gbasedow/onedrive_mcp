@@ -1,0 +1,93 @@
+"""Minimales Audit-Log (D14): Inhalt, Bereinigung, Aufbewahrung, Persistenz."""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.onedrive_mcp.audit import MAX_ENTRIES, AuditLog
+from custom_components.onedrive_mcp.storage import STORAGE_VERSION, audit_store_key
+
+DAY = 86_400
+
+
+class Clock:
+    def __init__(self, now: float = 1_800_000_000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_record_fields_and_types() -> None:
+    log = AuditLog(clock=Clock())
+    entry = log.record(tool="onedrive_list", level="read", outcome="ok", path="/a", count=3, user="u1")
+    assert entry == {
+        "time": "2027-01-15T08:00:00+00:00",
+        "tool": "onedrive_list",
+        "level": "read",
+        "outcome": "ok",
+        "path": "/a",
+        "count": 3,
+        "user": "u1",
+    }
+    # Falsche Typen werden nicht übernommen.
+    entry = log.record(tool="t", level="read", outcome="error", path=5, count=True, error=["x"])
+    assert (entry["path"], entry["count"], "error" in entry) == (None, None, False)
+
+
+def test_path_and_error_are_cleaned_and_shortened() -> None:
+    log = AuditLog(clock=Clock())
+    entry = log.record(tool="t", level="read", outcome="error", path="/a\n\u202eb\x00" + "x" * 500, error="code\nwith\x07junk")
+    assert "\n" not in entry["path"]
+    assert "\u202e" not in entry["path"]
+    assert len(entry["path"]) == 400
+    assert entry["path"].startswith("/ab")
+    assert entry["error"] == "codewithjunk"
+
+
+def test_retention_and_max_entries() -> None:
+    clock = Clock()
+    changes: list[int] = []
+    log = AuditLog(clock=clock, retention_days=lambda: 90, on_change=lambda: changes.append(1))
+    log.record(tool="old", level="read", outcome="ok")
+    clock.now += 91 * DAY
+    log.record(tool="new", level="read", outcome="ok")
+    assert [e["tool"] for e in log.latest(10)] == ["new"]
+
+    for i in range(MAX_ENTRIES + 5):
+        log.record(tool=f"t{i}", level="read", outcome="ok")
+    assert len(log) == MAX_ENTRIES
+    assert log.latest(1)[0]["tool"] == f"t{MAX_ENTRIES + 4}"
+    assert len(changes) == 2 + MAX_ENTRIES + 5  # jeder record() stößt das Speichern an
+    assert log.latest(0) == []
+
+
+def test_malformed_stored_entries_are_dropped() -> None:
+    clock = Clock()
+    good = {"time": "2027-01-15T07:00:00+00:00", "tool": "onedrive_list", "level": "read", "outcome": "ok"}
+    log = AuditLog(clock=clock, entries=[good, {"time": 5}, "x", None, {"tool": "no time"}])
+    assert log.latest(10) == [good]
+
+
+async def test_stored_entries_are_loaded_on_setup(
+    hass: HomeAssistant, config_entry: MockConfigEntry, setup_credentials: None, hass_storage: dict[str, Any]
+) -> None:
+    """Nach einem Neustart sind die bisherigen Einträge wieder da."""
+    stored = {
+        "time": datetime.fromtimestamp(time.time() - 60, UTC).isoformat(timespec="seconds"),
+        "tool": "onedrive_list",
+        "level": "read",
+        "outcome": "ok",
+        "path": "/",
+    }
+    hass_storage[audit_store_key(config_entry.entry_id)] = {"version": STORAGE_VERSION, "key": "x", "data": {"entries": [stored]}}
+
+    assert await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.runtime_data.audit.audit.latest(5) == [stored]

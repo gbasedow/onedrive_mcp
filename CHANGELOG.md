@@ -10,6 +10,21 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
 - `hacs.json`, `.gitignore`, `LICENSE` (MIT)
 
+## [0.1.0] - 2026-11-30
+
+M2: MCP-Endpunkt und erstes Tool.
+
+### Hinzugefügt
+- MCP-Endpunkt `POST /api/onedrive_mcp/<entry_id>/mcp` (JSON-RPC 2.0, Streamable HTTP, zustandslos):
+  HA-Bearer-Token, nur der erlaubte Benutzer, Transport-Prüfungen; Logik aus gmx_mail_mcp übernommen.
+- Config-Flow-Schritt „Erlaubter Home-Assistant-Benutzer" (D13); Options-Dialog mit Verbindungs-URL und Befehl.
+- Tool `onedrive_list(path, limit)` (D15).
+- Graph-Client mit Pfadprüfung, Host-Schutz, 401-Token-Erneuerung und Drosselungs-Wiederholung (D16).
+- Minimales Audit-Log jedes Tool-Aufrufs (D14).
+
+### Geändert (Breaking)
+- Einträge aus 0.0.2 haben keinen erlaubten Benutzer und starten nicht mehr: löschen und neu einrichten (D13).
+
 ## [0.0.2] - 2026-11-30
 
 M1 (OAuth2-Spike).

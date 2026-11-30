@@ -1,6 +1,6 @@
 [project]
 name = "onedrive_mcp"
-version = "0.0.2"
+version = "0.1.0"
 requires-python = ">=3.14"
 
 [tool.pytest.ini_options]

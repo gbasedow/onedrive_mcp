@@ -1,0 +1,227 @@
+"""Graph-Client: GET-Anfragen an Microsoft Graph über die OAuth2-Sitzung des Config-Entries.
+
+Sicherheit:
+* Anfragen gehen ausschließlich an ``GRAPH_BASE_URL`` – auch ``@odata.nextLink`` aus einer Antwort wird vorher geprüft,
+  damit das Access-Token nie an einen anderen Host gelangt.
+* Geloggt werden nur HTTP-Status, Graph-Fehlercode und Fehlerklasse – nie Token, Pfade oder Antwortinhalte.
+* Fehlermeldungen an Claude sind eigene, feste Texte; Texte aus Graph-Antworten werden nicht weitergereicht.
+
+Fehlerbehandlung:
+* 401: Das Access-Token wird einmal als abgelaufen markiert und erneuert, dann wird die Anfrage wiederholt. Scheitert
+  auch das, wird der Reauth-Flow gestartet (``on_auth_failed``).
+* 429 und 503 (Drosselung, D16): ``Retry-After`` wird beachtet, aber nur bis ``GRAPH_MAX_RETRY_AFTER_S``; verlangt
+  Microsoft länger, gibt es sofort einen Fehler mit der Wartezeit. Höchstens ``GRAPH_MAX_ATTEMPTS`` Versuche.
+* Fehler beim Token-Refresh: endgültig abgelehnt -> HA startet Reauth selbst; sonst Verbindungsfehler.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+import unicodedata
+from collections.abc import Awaitable, Callable, Mapping
+from email.utils import parsedate_to_datetime
+from http import HTTPStatus
+from typing import Any, Final
+from urllib.parse import quote
+
+from aiohttp import ClientError, ClientResponse, ClientTimeout
+from homeassistant.exceptions import OAuth2TokenRequestBaseError, OAuth2TokenRequestReauthError
+from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
+from yarl import URL
+
+from ..const import (
+    GRAPH_BASE_URL,
+    GRAPH_DEFAULT_RETRY_AFTER_S,
+    GRAPH_MAX_ATTEMPTS,
+    GRAPH_MAX_RETRY_AFTER_S,
+    GRAPH_TIMEOUT_S,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+# Längster Pfad, den OneDrive zulässt (Zeichen).
+MAX_PATH_CHARS: Final = 400
+# In OneDrive-Namen nicht erlaubte Zeichen; ':' würde außerdem die Graph-Pfadadressierung (root:/…:) brechen.
+FORBIDDEN_PATH_CHARS: Final = frozenset('"*:<>?\\|')
+_RETRYABLE: Final = frozenset({HTTPStatus.TOO_MANY_REQUESTS, HTTPStatus.SERVICE_UNAVAILABLE})
+
+type Sleep = Callable[[float], Awaitable[None]]
+
+
+class GraphError(Exception):
+    """Graph-Anfrage gescheitert. ``code`` ist kurz und inhaltsfrei (Audit-Log), ``message`` ist für Claude."""
+
+    def __init__(self, code: str, message: str, *, status: int | None = None) -> None:
+        """Fehler mit kurzem Code und Meldung."""
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.status = status
+
+
+class InvalidPathError(ValueError):
+    """Pfad ungültig; die Meldung ist für Claude bestimmt."""
+
+
+def normalize_path(path: str) -> str:
+    """Pfad prüfen und in die Form ``/a/b`` bringen (Wurzel: ``/``).
+
+    Leere Segmente (``a//b``, führende/abschließende ``/``) werden entfernt. Abgelehnt werden ``.``/``..``,
+    Steuerzeichen, in OneDrive verbotene Zeichen und zu lange Pfade.
+    """
+    if len(path) > MAX_PATH_CHARS:
+        raise InvalidPathError(f"path is longer than {MAX_PATH_CHARS} characters")
+    segments = [segment for segment in path.split("/") if segment]
+    for segment in segments:
+        if segment in {".", ".."}:
+            raise InvalidPathError("path must not contain '.' or '..' segments")
+        if any(char in FORBIDDEN_PATH_CHARS for char in segment):
+            raise InvalidPathError('path contains a character OneDrive does not allow (" * : < > ? \\ |)')
+        if any(unicodedata.category(char) == "Cc" for char in segment):
+            raise InvalidPathError("path must not contain control characters")
+    return "/" + "/".join(segments)
+
+
+def children_url(path: str) -> URL:
+    """URL der Kinder eines Ordners; ``path`` muss aus :func:`normalize_path` stammen."""
+    if path == "/":
+        return URL(f"{GRAPH_BASE_URL}/me/drive/root/children", encoded=True)
+    encoded = "/".join(quote(segment, safe="") for segment in path.strip("/").split("/"))
+    return URL(f"{GRAPH_BASE_URL}/me/drive/root:/{encoded}:/children", encoded=True)
+
+
+def is_graph_url(url: URL) -> bool:
+    """Nur https://graph.microsoft.com/v1.0/… ist erlaubt."""
+    base = URL(GRAPH_BASE_URL)
+    return (
+        url.scheme == base.scheme
+        and url.host == base.host
+        and url.explicit_port is None
+        and url.user is None
+        and url.raw_path.startswith(base.raw_path + "/")
+    )
+
+
+def parse_retry_after(value: str | None, *, now: float | None = None) -> float | None:
+    """``Retry-After`` in Sekunden (Zahl oder HTTP-Datum); None, wenn fehlend oder unlesbar."""
+    if value is None:
+        return None
+    value = value.strip()
+    if value.isdigit():
+        return float(value)
+    try:
+        moment = parsedate_to_datetime(value)
+    except TypeError, ValueError, IndexError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    return max(0.0, moment.timestamp() - (time.time() if now is None else now))
+
+
+class GraphClient:
+    """GET-Zugriffe auf Graph; JSON-Antworten als dict."""
+
+    def __init__(
+        self,
+        session: OAuth2Session,
+        *,
+        on_auth_failed: Callable[[], None],
+        sleep: Sleep = asyncio.sleep,
+    ) -> None:
+        """``on_auth_failed`` startet den Reauth-Flow; ``sleep`` ist für Tests austauschbar."""
+        self._session = session
+        self._on_auth_failed = on_auth_failed
+        self._sleep = sleep
+
+    async def get_json(self, url: URL, params: Mapping[str, str] | None = None) -> dict[str, Any]:
+        """GET mit Token-Erneuerung, Drosselungs-Wiederholung und Fehlerabbildung."""
+        if not is_graph_url(url):
+            # Schützt das Token: nichts außer Graph wird angefragt (z. B. manipulierter nextLink).
+            raise GraphError("invalid_response", "Microsoft Graph returned a link to an unexpected host")
+        token_refreshed = False
+        attempt = 0
+        while True:
+            attempt += 1
+            status, body, retry_after = await self._request(url, params)
+            if status == HTTPStatus.OK:
+                if not isinstance(body, dict):
+                    raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=status)
+                return body
+            if status == HTTPStatus.UNAUTHORIZED and not token_refreshed:
+                # Token vielleicht widerrufen, obwohl nicht abgelaufen: einmal erneuern und wiederholen.
+                token_refreshed = True
+                self._expire_token()
+                continue
+            if status in _RETRYABLE:
+                wait = GRAPH_DEFAULT_RETRY_AFTER_S if retry_after is None else retry_after
+                if wait > GRAPH_MAX_RETRY_AFTER_S or attempt >= GRAPH_MAX_ATTEMPTS:
+                    _LOGGER.warning("Microsoft Graph drosselt (HTTP %s), Versuch %s; Abbruch", status, attempt)
+                    raise GraphError(
+                        "throttled",
+                        f"OneDrive is throttling requests; try again in about {max(1, round(wait))} seconds",
+                        status=status,
+                    )
+                _LOGGER.debug("Microsoft Graph drosselt (HTTP %s), warte %.1f s", status, wait)
+                await self._sleep(wait)
+                continue
+            raise self._error_for(status, body)
+
+    async def _request(self, url: URL, params: Mapping[str, str] | None) -> tuple[int, Any, float | None]:
+        """Eine Anfrage: (Status, JSON oder None, Retry-After)."""
+        try:
+            await self._session.async_ensure_token_valid()
+        except OAuth2TokenRequestReauthError as err:
+            # Die Sitzung hat den Reauth-Flow bereits gestartet.
+            raise GraphError("unauthorized", "OneDrive access was revoked or has expired; sign in again in Home Assistant") from err
+        except OAuth2TokenRequestBaseError as err:
+            _LOGGER.warning("Token-Erneuerung für Microsoft Graph gescheitert: %s", type(err).__name__)
+            raise GraphError("connection", "Could not reach Microsoft to renew the access token") from err
+        try:
+            response = await self._session.async_request(
+                "GET", str(url), params=dict(params) if params else None, timeout=ClientTimeout(total=GRAPH_TIMEOUT_S)
+            )
+            async with response:
+                return response.status, await _json_or_none(response), parse_retry_after(response.headers.get("Retry-After"))
+        except (ClientError, TimeoutError) as err:
+            _LOGGER.warning("Microsoft Graph nicht erreichbar: %s", type(err).__name__)
+            raise GraphError("connection", "Could not reach Microsoft Graph") from err
+
+    def _expire_token(self) -> None:
+        """Gespeichertes Token als abgelaufen markieren, damit die nächste Anfrage es erneuert."""
+        entry = self._session.config_entry
+        token = {**entry.data["token"], "expires_at": 0}
+        self._session.hass.config_entries.async_update_entry(entry, data={**entry.data, "token": token})
+
+    def _error_for(self, status: int, body: Any) -> GraphError:
+        code = _graph_error_code(body)
+        _LOGGER.warning("Microsoft Graph antwortete mit HTTP %s (%s)", status, code or "ohne Fehlercode")
+        if status == HTTPStatus.UNAUTHORIZED:
+            self._on_auth_failed()
+            return GraphError("unauthorized", "OneDrive access was revoked or has expired; sign in again in Home Assistant", status=status)
+        if status == HTTPStatus.NOT_FOUND:
+            return GraphError("not_found", "Not found in OneDrive", status=status)
+        if status == HTTPStatus.FORBIDDEN:
+            return GraphError("forbidden", "OneDrive denied access to this item", status=status)
+        if status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+            return GraphError("server_error", f"OneDrive is temporarily unavailable (HTTP {status})", status=status)
+        return GraphError("bad_request", f"OneDrive rejected the request (HTTP {status})", status=status)
+
+
+async def _json_or_none(response: ClientResponse) -> Any:
+    try:
+        return await response.json(content_type=None)
+    except ClientError, ValueError:
+        return None
+
+
+def _graph_error_code(body: Any) -> str | None:
+    """``error.code`` aus einer Graph-Fehlerantwort, gekürzt und nur aus einfachen Zeichen (für Logs)."""
+    if not isinstance(body, dict) or not isinstance(error := body.get("error"), dict):
+        return None
+    code = error.get("code")
+    if not isinstance(code, str):
+        return None
+    cleaned = "".join(char for char in code[:64] if char.isascii() and (char.isalnum() or char in "._-"))
+    return cleaned or None

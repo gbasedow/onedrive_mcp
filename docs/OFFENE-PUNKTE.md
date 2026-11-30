@@ -20,7 +20,8 @@ Danach erst M2 (HTTP-Endpunkt + erstes read-only Tool).
 `onedrive_get_audit_log`)? Welche Parameter genau?
 **Vorschlag:** Namensschema `onedrive_<verb>`, analog `gmx_<verb>` bei
 gmx_mail_mcp. Feinschliff in Claude Code beim Bau der Tool-Registry.
-**Status:** offen.
+**Status:** Schema `onedrive_<verb>` bestätigt; `onedrive_list(path, limit)` festgelegt (D15). Parameter der
+übrigen Tools werden je Meilenstein abgestimmt.
 
 ## 3. Vorgabe für „ohne Bestätigung"-Tools
 **Frage:** Welche Tools sollen standardmäßig OHNE Bestätigungscode laufen dürfen?
@@ -64,4 +65,4 @@ Laufwerk.
 behandelt der Graph-Client das?
 **Vorschlag:** Einfache Retry-Logik mit `Retry-After`-Respektierung, max. 2–3
 Versuche, danach Fehler an den Client durchreichen.
-**Status:** offen.
+**Status:** entschieden (D16), umgesetzt in M2.

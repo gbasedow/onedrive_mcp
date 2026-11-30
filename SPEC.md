@@ -103,8 +103,8 @@ Graph-Client über `aioresponses` oder ähnliches gemockt. CI-Workflow siehe
 |----|----------------------------------------------------------------|---------|
 | M0 | Gerüst: manifest.json, const.py, __init__.py, Planungsdokumente | erledigt |
 | M1 | OAuth2-Spike: config_flow.py mit Microsoft-Login, Token-Speicherung, noch ohne Tools | erledigt (0.0.2) |
-| M2 | HTTP-Endpunkt (http.py, McpView) + erstes READ-Tool (onedrive_list) | offen |
-| M3 | Weitere READ-Tools (download, search) + Audit-Log-Grundgerüst   | offen |
+| M2 | HTTP-Endpunkt (http.py, McpView) + erstes READ-Tool (onedrive_list) + minimales Audit-Log (D14) + 429-Retry (D16) | erledigt (0.1.0) |
+| M3 | Weitere READ-Tools (download, search) + `onedrive_get_audit_log`, einstellbare Aufbewahrung | offen |
 | M4 | ORGANIZE-Tools (upload, create_folder, move, rename) + Bestätigungscode | offen |
 | M5 | DELETE-Tool + Options-Flow (Tool-Schalter, Bestätigungs-Ausnahmen, Retention) | offen |
 | M6 | HACS-Veröffentlichung, README-Feinschliff, CI grün               | offen |
