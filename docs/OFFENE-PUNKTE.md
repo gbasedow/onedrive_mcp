@@ -10,7 +10,8 @@ aber auch komplexeste Teil.
 **Vorschlag:** Erster Meilenstein (M1) ist ein Spike: minimaler Config-Flow, der
 nur den OAuth2-Handshake durchführt und das Token speichert, ohne weitere Tools.
 Danach erst M2 (HTTP-Endpunkt + erstes read-only Tool).
-**Status:** offen.
+**Status:** umgesetzt in M1 (0.0.2): `AbstractOAuth2FlowHandler` + `application_credentials`, Token-Refresh über
+`OAuth2Session`, Reauth-Flow. Offen bleibt nur der Praxistest mit dem echten Microsoft-Konto.
 
 ## 2. Exakte Tool-Namen und -Liste
 **Frage:** Wie heißen die einzelnen MCP-Tools (z. B. `onedrive_list`,

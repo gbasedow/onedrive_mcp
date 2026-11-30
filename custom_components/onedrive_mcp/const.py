@@ -1,6 +1,7 @@
 """Constants for the OneDrive MCP integration.
 
-Gerüst (M0). Noch keine Implementierung – siehe SPEC.md und docs/OFFENE-PUNKTE.md.
+Stand M1: OAuth2-Konstanten werden verwendet (config_flow.py, application_credentials.py); die Options-Konstanten
+sind Entwürfe für M2+ – siehe SPEC.md und docs/OFFENE-PUNKTE.md.
 """
 
 from __future__ import annotations
@@ -16,9 +17,13 @@ DOMAIN: Final = "onedrive_mcp"
 # nicht /common/). Client-ID und -Secret werden vom Nutzer unter Einstellungen > Geräte & Dienste >
 # Application Credentials für diese Domain hinterlegt (D6, siehe docs/DECISIONS.md) - niemals im Code.
 OAUTH2_AUTHORIZE: Final = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"
-OAUTH2_TOKEN: Final = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"
+OAUTH2_TOKEN: Final = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"  # noqa: S105 - URL, kein Secret
 GRAPH_BASE_URL: Final = "https://graph.microsoft.com/v1.0"
 OAUTH2_SCOPES: Final = ("Files.ReadWrite.All", "offline_access", "openid")
+# Zeitlimit für einzelne Graph-Aufrufe (M1: nur GET /me/drive im Config-Flow).
+GRAPH_TIMEOUT_S: Final = 30
+
+DEFAULT_TITLE: Final = "OneDrive MCP"
 
 # --------------------------------------------------------------------------- entry data / options (Entwurf)
 

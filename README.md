@@ -4,10 +4,11 @@ Home-Assistant-Custom-Integration, die einen eigenen MCP-Server bereitstellt und
 Claude vollen Lese-/Schreib-/Löschzugriff auf das persönliche Microsoft OneDrive
 gibt – an beliebigem Pfad, nicht nur innerhalb eines App-Ordners.
 
-> **Status: Gerüst (M0).** Diese Integration ist aktuell **nicht funktionsfähig**.
-> Es existiert noch kein OAuth2-Flow, kein HTTP-Endpunkt und keine Tools. Die
-> Implementierung erfolgt schrittweise in Claude Code, siehe
-> [`docs/START-PROMPT.md`](docs/START-PROMPT.md) und [`SPEC.md`](SPEC.md).
+> **Status: M1 (OAuth2-Spike).** Die Anmeldung bei Microsoft und das Speichern
+> des Tokens funktionieren. Es gibt aber noch **keinen MCP-Endpunkt und keine
+> Tools** – für Claude ist die Integration noch nicht nutzbar. Die
+> Implementierung erfolgt schrittweise in Claude Code, siehe [`SPEC.md`](SPEC.md)
+> Abschnitt 7.
 
 ## Inhalt
 
@@ -28,9 +29,7 @@ gibt – an beliebigem Pfad, nicht nur innerhalb eines App-Ordners.
   Graph:
   - Kontotyp: nur persönliche Microsoft-Konten.
   - Delegierte Berechtigung: `Files.ReadWrite.All`.
-  - Redirect-URI: `https://<deine-nabu-casa-domain>/auth/external/callback`
-    (wird im Rahmen des Config-Flows in Home Assistant eingerichtet, sobald
-    dieser existiert).
+  - Plattform „Web" mit Redirect-URI (siehe [Einrichtung](#einrichtung)).
   - Client-ID und Client-Secret werden **nicht** in diesem Repo gespeichert,
     sondern über Home Assistants „Application Credentials" hinterlegt.
 - Ein langlebiges Zugriffstoken (Long-Lived Access Token) deines Home-Assistant-
@@ -68,8 +67,44 @@ Sobald die Integration funktionsfähig ist: Installation über
 
 ## Einrichtung
 
-Folgt mit dem ersten funktionsfähigen Release (ab M1/M2, siehe `SPEC.md`
-Abschnitt 7).
+### 1. Azure-App-Registrierung prüfen
+
+Im [Azure-Portal](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade)
+in der App „onedrive-mcp-ha":
+
+1. **Unterstützte Kontotypen:** „Nur persönliche Microsoft-Konten".
+2. **Authentifizierung → Plattform „Web"** mit genau der Redirect-URI, die
+   Home Assistant verwendet:
+   - `https://my.home-assistant.io/redirect/oauth`, wenn die Integration
+     „My Home Assistant" geladen ist (Standard, Teil von `default_config`);
+   - sonst `https://<URL, über die du HA im Browser öffnest>/auth/external/callback`.
+
+   Home Assistant zeigt die passende URI auch im Dialog
+   „Anwendungsanmeldedaten hinzufügen" an.
+3. **API-Berechtigungen:** Microsoft Graph, delegiert, `Files.ReadWrite.All`
+   (`offline_access` und `openid` werden beim Login automatisch angefragt).
+4. **Zertifikate & Geheimnisse:** einen geheimen Clientschlüssel anlegen und
+   dessen **Wert** (nicht die Geheimnis-ID) notieren. Ablaufdatum beachten –
+   läuft er ab, muss ein neuer in Home Assistant hinterlegt werden.
+
+### 2. Integration installieren und anmelden
+
+1. Integration installieren (siehe [Installation](#installation)) und Home
+   Assistant neu starten.
+2. *Einstellungen → Geräte & Dienste → Integration hinzufügen → „OneDrive MCP"*.
+3. Beim ersten Mal fragt Home Assistant nach den Anwendungsanmeldedaten:
+   Client-ID (Anwendungs-ID) und geheimen Clientschlüssel eintragen.
+   Alternativ vorab unter *Einstellungen → Geräte & Dienste → ⋮ →
+   Anwendungsanmeldedaten*.
+4. Weiterleitung zu Microsoft: mit dem persönlichen Konto anmelden und die
+   Berechtigungen bestätigen.
+5. Nach der Rückleitung prüft die Integration einmal per Microsoft Graph, ob
+   das OneDrive erreichbar ist, und legt den Eintrag „OneDrive MCP (<Name>)" an.
+
+Access- und Refresh-Token speichert Home Assistant im Config-Entry; das
+Access-Token wird automatisch erneuert. Lehnt Microsoft die Erneuerung ab
+(Zugriff widerrufen, Refresh-Token abgelaufen), fordert Home Assistant zur
+erneuten Anmeldung auf – dabei muss dasselbe Microsoft-Konto verwendet werden.
 
 ## Verbindung mit Claude
 

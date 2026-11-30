@@ -86,8 +86,7 @@ der Nutzer nimmt sie über `CONF_TOOLS_WITHOUT_CONFIRMATION` aus.
 
 ## 5. Konfiguration
 
-Config-Flow (ab M1, aktuell `config_flow: false` in `manifest.json`, siehe
-`__init__.py`):
+Config-Flow (seit M1, `config_flow.py`):
 - OAuth2-Setup (Login via Microsoft, Redirect, Token-Speicherung).
 - Options-Flow: `CONF_ALLOWED_USER`, `CONF_ENABLED_TOOLS`,
   `CONF_TOOLS_WITHOUT_CONFIRMATION`, `CONF_AUDIT_RETENTION_DAYS`.
@@ -103,7 +102,7 @@ Graph-Client über `aioresponses` oder ähnliches gemockt. CI-Workflow siehe
 | ID | Inhalt                                                        | Status  |
 |----|----------------------------------------------------------------|---------|
 | M0 | Gerüst: manifest.json, const.py, __init__.py, Planungsdokumente | erledigt |
-| M1 | OAuth2-Spike: config_flow.py mit Microsoft-Login, Token-Speicherung, noch ohne Tools | offen |
+| M1 | OAuth2-Spike: config_flow.py mit Microsoft-Login, Token-Speicherung, noch ohne Tools | erledigt (0.0.2) |
 | M2 | HTTP-Endpunkt (http.py, McpView) + erstes READ-Tool (onedrive_list) | offen |
 | M3 | Weitere READ-Tools (download, search) + Audit-Log-Grundgerüst   | offen |
 | M4 | ORGANIZE-Tools (upload, create_folder, move, rename) + Bestätigungscode | offen |

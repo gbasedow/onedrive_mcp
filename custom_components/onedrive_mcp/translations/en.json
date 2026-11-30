@@ -1,0 +1,36 @@
+{
+  "application_credentials": {
+    "description": "Enter the client ID and a client secret of your own Azure app registration (see the [setup guide]({docs_url})). Create it under [App registrations]({app_registrations_url}):\n\n1. Supported account types: **Personal Microsoft accounts only**.\n1. Platform **Web** with the redirect URI `{redirect_url}`.\n1. Delegated Microsoft Graph permission **Files.ReadWrite.All**.\n1. Under *Certificates & secrets*, create a client secret and paste its **value** (not its ID) below."
+  },
+  "config": {
+    "abort": {
+      "already_configured": "This OneDrive is already configured.",
+      "already_in_progress": "Configuration flow is already in progress.",
+      "cannot_connect": "Login succeeded, but Microsoft Graph could not be reached or did not return a OneDrive. Please try again later.",
+      "missing_configuration": "No application credentials are configured. Add the client ID and secret of your Azure app first.",
+      "reauth_successful": "Re-authentication was successful.",
+      "wrong_account": "You signed in with a different Microsoft account. Please sign in with the account whose OneDrive was configured."
+    },
+    "create_entry": {
+      "default": "Successfully authenticated with Microsoft."
+    },
+    "initiate_flow": {
+      "user": "Sign in with Microsoft"
+    },
+    "step": {
+      "pick_implementation": {
+        "data": {
+          "implementation": "Application credentials"
+        },
+        "data_description": {
+          "implementation": "The credentials of your Azure app to sign in with."
+        },
+        "title": "Pick authentication method"
+      },
+      "reauth_confirm": {
+        "description": "Access to your OneDrive has expired or was revoked. Please sign in with Microsoft again.",
+        "title": "Re-authenticate OneDrive MCP"
+      }
+    }
+  }
+}

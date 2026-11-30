@@ -1,0 +1,36 @@
+{
+  "application_credentials": {
+    "description": "Gib die Client-ID und einen geheimen Clientschlüssel deiner eigenen Azure-App-Registrierung ein (siehe [Einrichtungsanleitung]({docs_url})). Lege sie unter [App-Registrierungen]({app_registrations_url}) an:\n\n1. Unterstützte Kontotypen: **Nur persönliche Microsoft-Konten**.\n1. Plattform **Web** mit der Umleitungs-URI `{redirect_url}`.\n1. Delegierte Microsoft-Graph-Berechtigung **Files.ReadWrite.All**.\n1. Unter *Zertifikate & Geheimnisse* einen geheimen Clientschlüssel erstellen und dessen **Wert** (nicht die ID) unten einfügen."
+  },
+  "config": {
+    "abort": {
+      "already_configured": "Dieses OneDrive ist bereits eingerichtet.",
+      "already_in_progress": "Die Einrichtung läuft bereits.",
+      "cannot_connect": "Die Anmeldung war erfolgreich, aber Microsoft Graph war nicht erreichbar oder hat kein OneDrive geliefert. Bitte später erneut versuchen.",
+      "missing_configuration": "Es sind keine Anwendungsanmeldedaten hinterlegt. Bitte zuerst Client-ID und geheimen Clientschlüssel der Azure-App hinzufügen.",
+      "reauth_successful": "Die erneute Anmeldung war erfolgreich.",
+      "wrong_account": "Du hast dich mit einem anderen Microsoft-Konto angemeldet. Bitte mit dem Konto anmelden, dessen OneDrive eingerichtet wurde."
+    },
+    "create_entry": {
+      "default": "Erfolgreich bei Microsoft angemeldet."
+    },
+    "initiate_flow": {
+      "user": "Mit Microsoft anmelden"
+    },
+    "step": {
+      "pick_implementation": {
+        "data": {
+          "implementation": "Anwendungsanmeldedaten"
+        },
+        "data_description": {
+          "implementation": "Die Anmeldedaten deiner Azure-App, mit denen die Anmeldung erfolgen soll."
+        },
+        "title": "Authentifizierungsmethode wählen"
+      },
+      "reauth_confirm": {
+        "description": "Der Zugriff auf dein OneDrive ist abgelaufen oder wurde widerrufen. Bitte melde dich erneut bei Microsoft an.",
+        "title": "OneDrive MCP erneut anmelden"
+      }
+    }
+  }
+}
