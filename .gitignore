@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+
+# Secrets – niemals committen
+secrets.yaml
+.env
+*.env
+client_secret*.txt
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+
+# HA-Testumgebungen, falls lokal angelegt
+/config/
+*.db

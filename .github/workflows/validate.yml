@@ -1,0 +1,33 @@
+name: Validate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check manifest/CHANGELOG version agreement
+        run: |
+          MANIFEST_VERSION=$(python3 -c "import json;print(json.load(open('custom_components/onedrive_mcp/manifest.json'))['version'])")
+          echo "manifest.json version: $MANIFEST_VERSION"
+          grep -q "$MANIFEST_VERSION" CHANGELOG.md || (echo "Version $MANIFEST_VERSION nicht in CHANGELOG.md gefunden" && exit 1)
+
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    runs-on: ubuntu-latest
+    if: false # aktivieren, sobald das Repo öffentlich/HACS-bereit ist
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration

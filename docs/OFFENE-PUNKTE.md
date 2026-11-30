@@ -1,0 +1,66 @@
+# Offene Punkte
+
+Fragen, die vor bzw. während der Implementierung in Claude Code zu klären sind.
+Format: Frage, Vorschlag, Status.
+
+## 1. Genauer OAuth2-Implementierungsweg
+**Frage:** `config_entry_oauth2_flow` + `application_credentials` korrekt verdrahten
+(ConfigFlow-Basisklasse, Token-Refresh, Speicherung) – das ist der funktionalste,
+aber auch komplexeste Teil.
+**Vorschlag:** Erster Meilenstein (M1) ist ein Spike: minimaler Config-Flow, der
+nur den OAuth2-Handshake durchführt und das Token speichert, ohne weitere Tools.
+Danach erst M2 (HTTP-Endpunkt + erstes read-only Tool).
+**Status:** offen.
+
+## 2. Exakte Tool-Namen und -Liste
+**Frage:** Wie heißen die einzelnen MCP-Tools (z. B. `onedrive_list`,
+`onedrive_upload`, `onedrive_download`, `onedrive_delete`, `onedrive_move`,
+`onedrive_rename`, `onedrive_create_folder`, `onedrive_search`,
+`onedrive_get_audit_log`)? Welche Parameter genau?
+**Vorschlag:** Namensschema `onedrive_<verb>`, analog `gmx_<verb>` bei
+gmx_mail_mcp. Feinschliff in Claude Code beim Bau der Tool-Registry.
+**Status:** offen.
+
+## 3. Vorgabe für „ohne Bestätigung"-Tools
+**Frage:** Welche Tools sollen standardmäßig OHNE Bestätigungscode laufen dürfen?
+**Vorschlag:** Analog gmx_mail_mcp: alle Tools verlangen per Default einen
+Bestätigungscode bei destruktiven Aktionen (Löschen, Überschreiben); Ausnahmen legt
+der Nutzer selbst über die Option fest.
+**Status:** offen (Default so übernehmen, bis der Nutzer widerspricht).
+
+## 4. Umgang mit sehr großen Dateien
+**Frage:** Microsoft Graph verlangt für Uploads > 4 MB ein Upload-Session-
+Verfahren (resumable upload) statt einfachem PUT. Ab welcher Größe wechseln, und
+wie werden sehr große Downloads (Streaming vs. komplett laden) behandelt?
+**Vorschlag:** Einfacher PUT bis 4 MB, darüber Upload-Session. Downloads: Default-
+Limit `DEFAULT_MAX_FILE_MB` (siehe `const.py`) für Inline-Rückgabe an das LLM,
+größere Dateien nur als Referenz/Link, kein Laden in den Kontext.
+**Status:** offen, Werte in `const.py` als Entwurf markiert.
+
+## 5. Mehrere OneDrive-Konten?
+**Frage:** Soll die Integration mehrere Microsoft-Konten/Config-Entries
+unterstützen (wie gmx_mail_mcp mehrere GMX-Konten)?
+**Vorschlag:** Erstmal nein (YAGNI) – ein Konto pro Installation. Architektur so
+halten, dass es später nachrüstbar bleibt (Config-Entry-basiert statt Singleton).
+**Status:** offen, Vorschlag: nein für v1.
+
+## 6. Sensoren/Events?
+**Frage:** Soll die Integration HA-Entities liefern (z. B. Sensor für Speicher-
+platz, letzten Sync) oder rein als Service/MCP-Server ohne Entities laufen?
+**Vorschlag:** Keine Entities in v1 – reiner MCP-Server-Dienst, `integration_type:
+"service"` passt dazu (siehe `manifest.json`).
+**Status:** offen.
+
+## 7. Suchverhalten (`onedrive_search`)
+**Frage:** Graph-Suche (`/me/drive/root/search(q='...')`) ist global über das ganze
+Laufwerk. Soll es zusätzlich eine pfad-beschränkte Suche geben?
+**Vorschlag:** Beides anbieten – `path` optional als Parameter, Default = gesamtes
+Laufwerk.
+**Status:** offen.
+
+## 8. Rate Limits / Retry
+**Frage:** Microsoft Graph wirft bei Throttling HTTP 429 mit `Retry-After`. Wie
+behandelt der Graph-Client das?
+**Vorschlag:** Einfache Retry-Logik mit `Retry-After`-Respektierung, max. 2–3
+Versuche, danach Fehler an den Client durchreichen.
+**Status:** offen.

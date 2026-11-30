@@ -1,0 +1,17 @@
+{
+  "domain": "onedrive_mcp",
+  "name": "OneDrive MCP",
+  "codeowners": [
+    "@gbasedow"
+  ],
+  "config_flow": false,
+  "dependencies": [
+    "http"
+  ],
+  "documentation": "https://github.com/gbasedow/onedrive_mcp",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/gbasedow/onedrive_mcp/issues",
+  "requirements": [],
+  "version": "0.0.1"
+}
