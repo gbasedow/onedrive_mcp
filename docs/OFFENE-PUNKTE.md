@@ -37,7 +37,8 @@ wie werden sehr große Downloads (Streaming vs. komplett laden) behandelt?
 **Vorschlag:** Einfacher PUT bis 4 MB, darüber Upload-Session. Downloads: Default-
 Limit `DEFAULT_MAX_FILE_MB` (siehe `const.py`) für Inline-Rückgabe an das LLM,
 größere Dateien nur als Referenz/Link, kein Laden in den Kontext.
-**Status:** offen, Werte in `const.py` als Entwurf markiert.
+**Status:** Downloads entschieden und umgesetzt (D18): Text 1 MB, Bilder/PDF 10 MB, einstellbar bis 50 MB; darüber
+nur Metadaten und Weblink. Uploads (Upload-Session ab 4 MB) bleiben offen bis M4.
 
 ## 5. Mehrere OneDrive-Konten?
 **Frage:** Soll die Integration mehrere Microsoft-Konten/Config-Entries
@@ -58,7 +59,7 @@ platz, letzten Sync) oder rein als Service/MCP-Server ohne Entities laufen?
 Laufwerk. Soll es zusätzlich eine pfad-beschränkte Suche geben?
 **Vorschlag:** Beides anbieten – `path` optional als Parameter, Default = gesamtes
 Laufwerk.
-**Status:** offen.
+**Status:** entschieden und umgesetzt (D19).
 
 ## 8. Rate Limits / Retry
 **Frage:** Microsoft Graph wirft bei Throttling HTTP 429 mit `Retry-After`. Wie

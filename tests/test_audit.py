@@ -6,11 +6,12 @@ import time
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.onedrive_mcp.audit import MAX_ENTRIES, AuditLog
-from custom_components.onedrive_mcp.storage import STORAGE_VERSION, audit_store_key
+from custom_components.onedrive_mcp.storage import STORAGE_VERSION, _retention, audit_store_key
 
 DAY = 86_400
 
@@ -91,3 +92,20 @@ async def test_stored_entries_are_loaded_on_setup(
     await hass.async_block_till_done()
 
     assert config_entry.runtime_data.audit.audit.latest(5) == [stored]
+
+
+@pytest.mark.parametrize(
+    ("options", "days"),
+    [
+        ({}, 90),
+        ({"audit_retention_days": 7}, 7),
+        ({"audit_retention_days": 365}, 365),
+        ({"audit_retention_days": 0}, 90),
+        ({"audit_retention_days": 366}, 90),
+        ({"audit_retention_days": "x"}, 90),
+        ({"audit_retention_days": None}, 90),
+    ],
+)
+def test_retention_option_is_validated(options: dict[str, Any], days: int) -> None:
+    """Unbrauchbare oder außerhalb von 1–365 liegende Werte führen zum Standard (90 Tage)."""
+    assert _retention(options) == days

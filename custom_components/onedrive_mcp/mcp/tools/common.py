@@ -1,0 +1,149 @@
+"""Gemeinsame Bausteine der Tools: Argumentprüfung, Fehlerergebnis, Eintragsform, seitenweises Abrufen.
+
+Namen und Pfade aus OneDrive sind externe Daten (CLAUDE.md §3): Sie werden bereinigt und nur als JSON-Werte ausgegeben.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable, Iterable
+from typing import Any, Final
+
+from yarl import URL
+
+from ...audit import clean_text
+from ...client.graph import GraphClient, GraphError, InvalidPathError, normalize_path
+from ...const import LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT, LIST_PAGE_SIZE
+from ..protocol import ToolResult
+
+MAX_NAME_CHARS: Final = 400
+# Schutz vor endlosem Blättern (gleicher nextLink, leere Seiten).
+MAX_PAGES: Final = 50
+# Felder eines DriveItems, die die Tools ausgeben.
+ITEM_SELECT: Final = "id,name,size,lastModifiedDateTime,folder,file"
+
+PATH_SCHEMA: Final[dict[str, Any]] = {
+    "type": "string",
+    "description": 'Path from the OneDrive root, e.g. "/Documents/Invoices".',
+}
+LIMIT_SCHEMA: Final[dict[str, Any]] = {
+    "type": "integer",
+    "description": f"Maximum number of items to return (1-{LIST_MAX_LIMIT}). Default: {LIST_DEFAULT_LIMIT}.",
+    "minimum": 1,
+    "maximum": LIST_MAX_LIMIT,
+    "default": LIST_DEFAULT_LIMIT,
+}
+
+
+class ArgumentError(Exception):
+    """Ungültiges Argument; ``message`` ist für Claude, ``code`` fürs Audit-Log."""
+
+    def __init__(self, message: str, *, code: str = "invalid_arguments", path: Any = None) -> None:
+        """Fehler mit Meldung, Code und ggf. dem (rohen) Pfad."""
+        super().__init__(message)
+        self.message = message
+        self.code = code
+        self.path = path
+
+
+def tool_error(message: str, *, code: str, path: Any = None) -> ToolResult:
+    """Fehlerergebnis mit inhaltsfreien Fakten fürs Audit-Log."""
+    facts: dict[str, Any] = {"outcome": "error", "error": code}
+    if path is not None:
+        facts["path"] = path
+    return ToolResult(content=[{"type": "text", "text": message}], is_error=True, audit=facts)
+
+
+def json_result(payload: dict[str, Any], *, audit: dict[str, Any], extra: Iterable[dict[str, Any]] = ()) -> ToolResult:
+    """Erfolg: JSON als erster Textblock, optional weitere Blöcke (Text, Bild)."""
+    return ToolResult(content=[{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}, *extra], audit={"outcome": "ok", **audit})
+
+
+def check_keys(arguments: dict[str, Any], allowed: Iterable[str]) -> None:
+    """Unbekannte Argumente ablehnen."""
+    unknown = sorted(set(arguments) - set(allowed))
+    if unknown:
+        raise ArgumentError(f"Unknown argument(s): {', '.join(clean_text(str(key), 40) for key in unknown)}")
+
+
+def get_path(arguments: dict[str, Any], *, default: str | None = None) -> str:
+    """``path`` prüfen und normalisieren (siehe :func:`normalize_path`); ohne ``default`` Pflicht."""
+    raw = arguments.get("path", default)
+    if raw is None:
+        raise ArgumentError("path is required")
+    if not isinstance(raw, str):
+        raise ArgumentError("path must be a string")
+    try:
+        return normalize_path(raw)
+    except InvalidPathError as err:
+        raise ArgumentError(f"Invalid path: {err}", code="invalid_path", path=raw) from err
+
+
+def get_int(arguments: dict[str, Any], key: str, *, default: int, minimum: int, maximum: int, path: Any = None) -> int:
+    """Ganzzahl in [minimum, maximum]; bool zählt nicht als Zahl."""
+    value = arguments.get(key, default)
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
+        raise ArgumentError(f"{key} must be an integer from {minimum} to {maximum}", path=path)
+    return value
+
+
+def _int_or_none(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def item_summary(raw: Any) -> dict[str, Any] | None:
+    """Ein Graph-DriveItem in die Ausgabeform; None, wenn unbrauchbar."""
+    if not isinstance(raw, dict) or not isinstance(raw.get("name"), str):
+        return None
+    folder = raw.get("folder")
+    item: dict[str, Any] = {
+        "name": clean_text(raw["name"], MAX_NAME_CHARS),
+        "type": "folder" if isinstance(folder, dict) else "file" if isinstance(raw.get("file"), dict) else "other",
+        "size": _int_or_none(raw.get("size")),
+        "modified": raw["lastModifiedDateTime"] if isinstance(raw.get("lastModifiedDateTime"), str) else None,
+        "id": raw["id"] if isinstance(raw.get("id"), str) else None,
+    }
+    if isinstance(folder, dict) and (child_count := _int_or_none(folder.get("childCount"))) is not None:
+        item["child_count"] = child_count
+    return item
+
+
+async def collect(
+    graph: GraphClient,
+    url: URL,
+    *,
+    limit: int,
+    select: str = ITEM_SELECT,
+    convert: Callable[[Any], dict[str, Any] | None] = item_summary,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Einträge seitenweise holen, bis ``limit`` erreicht ist. Gibt (Einträge, gekürzt) zurück.
+
+    Unerwartete Antworten (keine Liste, kaputter oder wiederholter nextLink, zu viele Seiten) werden als
+    ``GraphError("invalid_response")`` gemeldet; ``convert`` liefert None für Einträge, die übersprungen werden.
+    """
+    items: list[dict[str, Any]] = []
+    params: dict[str, str] | None = {"$select": select, "$top": str(min(LIST_PAGE_SIZE, limit))}
+    seen_links: set[str] = set()
+    for _page in range(MAX_PAGES):
+        page = await graph.get_json(url, params)
+        values = page.get("value")
+        if not isinstance(values, list):
+            raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response")
+        for item in filter(None, map(convert, values)):
+            if len(items) >= limit:
+                return items, True
+            items.append(item)
+        next_link = page.get("@odata.nextLink")
+        if not isinstance(next_link, str) or not next_link:
+            return items, False
+        if len(items) >= limit:
+            return items, True
+        if next_link in seen_links:
+            raise GraphError("invalid_response", "Microsoft Graph returned a repeating page link")
+        seen_links.add(next_link)
+        try:
+            url = URL(next_link, encoded=True)  # bereits kodiert; der Graph-Client prüft den Host
+        except ValueError as err:
+            raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response") from err
+        params = None  # nextLink enthält alle Parameter selbst
+    raise GraphError("invalid_response", "Microsoft Graph returned too many pages")

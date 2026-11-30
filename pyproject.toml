@@ -1,6 +1,6 @@
 [project]
 name = "onedrive_mcp"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.14"
 
 [tool.pytest.ini_options]
@@ -19,7 +19,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "BLE", "SIM", "RUF", "PL", "SLF"]
 ignore = ["PLR2004", "PLR0913", "S101", "RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S", "SLF001"]
+"tests/*" = ["S", "SLF001", "PLR0917"]  # Pytest-Fixtures kommen als Parameter
 
 [tool.mypy]
 python_version = "3.14"

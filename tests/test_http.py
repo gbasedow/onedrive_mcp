@@ -76,9 +76,10 @@ async def test_initialize_list_and_call_with_long_lived_token(
     resp = await _post(client, entry.entry_id, rpc("tools/list", request_id=2), headers)
     # Standard (D10): alle Lese-Tools an, in Katalogreihenfolge.
     tools = (await resp.json())["result"]["tools"]
-    assert [t["name"] for t in tools] == default_enabled_tools() == ["onedrive_list"]
-    assert tools[0]["annotations"]["readOnlyHint"] is True
-    assert tools[0]["annotations"]["destructiveHint"] is False
+    assert [t["name"] for t in tools] == default_enabled_tools()
+    assert default_enabled_tools() == ["onedrive_list", "onedrive_search", "onedrive_download", "onedrive_get_audit_log"]
+    assert all(t["annotations"]["readOnlyHint"] is True for t in tools)
+    assert all(t["annotations"]["destructiveHint"] is False for t in tools)
 
     aioclient_mock.get(ROOT_CHILDREN_URL, json={"value": [{"id": "1", "name": "Dokumente", "folder": {"childCount": 0}}]})
     resp = await _post(client, entry.entry_id, rpc("tools/call", {"name": "onedrive_list", "arguments": {}}, 3), headers)

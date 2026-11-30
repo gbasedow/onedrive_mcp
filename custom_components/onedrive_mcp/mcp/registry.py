@@ -1,7 +1,7 @@
 """Tool-Katalog: alle Tools, Standard-Schalter (D10) und Filter je Entry; jeder Aufruf geht ins Audit-Log (D14).
 
-Der Katalog ist statisch (``TOOL_SPECS``), damit Name und Stufe auch ohne geladenen Entry bekannt sind (Options-Flow
-ab M5). Die Tool-Objekte werden je Entry aus einem :class:`ToolContext` gebaut.
+Der Katalog ist statisch (``TOOL_SPECS``), damit Name und Stufe auch ohne geladenen Entry bekannt sind (Options-Flow).
+Die Tool-Objekte werden je Entry aus einem :class:`ToolContext` gebaut.
 """
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import logging
-from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from ..audit import AuditLog
@@ -22,6 +22,12 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
+type Executor = Callable[..., Awaitable[Any]]
+
+
+async def _run_inline(target: Callable[..., Any], *args: Any) -> Any:
+    return target(*args)
+
 
 @dataclass(frozen=True, slots=True)
 class ToolContext:
@@ -29,6 +35,11 @@ class ToolContext:
 
     graph: GraphClient
     audit: AuditLog
+    # Aktuelle Entry-Optionen; je Aufruf gelesen, damit Änderungen ohne Neuladen wirken.
+    options: Callable[[], Mapping[str, Any]] = field(default=dict)
+    # Führt blockierende Arbeit (PDF-Text) außerhalb der Event-Loop aus; in HA: hass.async_add_executor_job.
+    # Ohne Home Assistant (Tests): direkt ausführen.
+    executor: Executor = _run_inline
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,9 +53,9 @@ class ToolSpec:
 
 def _specs() -> tuple[ToolSpec, ...]:
     # Hier importiert: die Tool-Module importieren ToolContext/ToolSpec aus diesem Modul.
-    from .tools import list_folder  # noqa: PLC0415
+    from .tools import audit_log, download, list_folder, search  # noqa: PLC0415
 
-    return (list_folder.SPEC,)
+    return (list_folder.SPEC, search.SPEC, download.SPEC, audit_log.SPEC)
 
 
 TOOL_SPECS: tuple[ToolSpec, ...] = _specs()

@@ -21,7 +21,9 @@ from custom_components.onedrive_mcp.client.graph import (
     GraphError,
     InvalidPathError,
     children_url,
+    content_url,
     is_graph_url,
+    is_safe_download_url,
     normalize_path,
     parse_retry_after,
 )
@@ -280,3 +282,71 @@ def _sequence(responses: Iterator[tuple[int, dict[str, str], Any]]) -> Any:
         return AiohttpClientMockResponse(method, url, status=status, json=body, headers=headers)
 
     return _side_effect
+
+
+@pytest.mark.parametrize(
+    ("url", "safe"),
+    [
+        ("https://public.dm.files.1drv.com/y4m/x.txt?download=1", True),
+        ("https://my.microsoftpersonalcontent.com/x", True),
+        ("http://files.1drv.com/x", False),
+        ("https://10.0.0.1/x", False),
+        ("https://[fe80::1]/x", False),
+        ("https://localhost/x", False),
+        ("https://foo.localhost/x", False),
+        ("https://intranet/x", False),
+        ("https://a:b@files.1drv.com/x", False),
+    ],
+)
+def test_is_safe_download_url(url: str, safe: bool) -> None:
+    assert is_safe_download_url(URL(url)) is safe
+
+
+async def test_get_content_direct_is_bounded(graph: GraphClient, aioclient_mock: AiohttpClientMocker) -> None:
+    """Liefert Graph den Inhalt direkt (200), gilt dieselbe Obergrenze."""
+    url = content_url("/a.txt")
+    aioclient_mock.get(str(url), content=b"x" * 11)
+    with pytest.raises(GraphError) as err:
+        await graph.get_content(url, 10)
+    assert err.value.code == "too_large"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(str(url), content=b"x" * 10)
+    assert await graph.get_content(url, 10) == b"x" * 10
+
+
+async def test_get_content_throttled_then_redirect(graph: GraphClient, aioclient_mock: AiohttpClientMocker, sleep: FakeSleep) -> None:
+    """Drosselung gilt auch für Inhalte; danach Weiterleitung auf den Download-Host."""
+    url = content_url("/a.txt")
+    target = "https://public.dm.files.1drv.com/a"
+    responses = iter([(HTTPStatus.TOO_MANY_REQUESTS, {"Retry-After": "1"}, None), (HTTPStatus.FOUND, {"Location": target}, None)])
+    aioclient_mock.get(str(url), side_effect=_sequence(responses))
+    aioclient_mock.get(target, content=b"inhalt")
+    assert await graph.get_content(url, 100) == b"inhalt"
+    assert sleep.calls == [1.0]
+
+
+async def test_content_request_does_not_follow_redirects_with_token(
+    graph: GraphClient, loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Der Inhalt wird ohne automatische Weiterleitung angefragt; sonst ginge das Token an den Download-Host.
+
+    Der Test-Mock folgt Weiterleitungen nie, daher wird der Aufrufparameter direkt geprüft.
+    """
+    session = loaded_entry.runtime_data.session
+    calls: list[dict[str, Any]] = []
+    original = session.async_request
+
+    async def _spy(method: str, url: str, **kwargs: Any) -> Any:
+        calls.append(kwargs)
+        return await original(method, url, **kwargs)
+
+    session.async_request = _spy  # type: ignore[method-assign]
+    aioclient_mock.get(ROOT_CHILDREN_URL, json={"value": []})
+    content = content_url("/a.txt")
+    aioclient_mock.get(str(content), status=HTTPStatus.FOUND, headers={"Location": "https://public.dm.files.1drv.com/a"})
+    aioclient_mock.get("https://public.dm.files.1drv.com/a", content=b"x")
+
+    await graph.get_json(ROOT)
+    await graph.get_content(content, 10)
+
+    assert [call["allow_redirects"] for call in calls] == [True, False]

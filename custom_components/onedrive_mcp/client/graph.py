@@ -21,17 +21,21 @@ import logging
 import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
 from http import HTTPStatus
+from ipaddress import ip_address
 from typing import Any, Final
 from urllib.parse import quote
 
 from aiohttp import ClientError, ClientResponse, ClientTimeout
 from homeassistant.exceptions import OAuth2TokenRequestBaseError, OAuth2TokenRequestReauthError
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session
 from yarl import URL
 
 from ..const import (
+    DOWNLOAD_TIMEOUT_S,
     GRAPH_BASE_URL,
     GRAPH_DEFAULT_RETRY_AFTER_S,
     GRAPH_MAX_ATTEMPTS,
@@ -46,6 +50,7 @@ MAX_PATH_CHARS: Final = 400
 # In OneDrive-Namen nicht erlaubte Zeichen; ':' würde außerdem die Graph-Pfadadressierung (root:/…:) brechen.
 FORBIDDEN_PATH_CHARS: Final = frozenset('"*:<>?\\|')
 _RETRYABLE: Final = frozenset({HTTPStatus.TOO_MANY_REQUESTS, HTTPStatus.SERVICE_UNAVAILABLE})
+_REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
 
 type Sleep = Callable[[float], Awaitable[None]]
 
@@ -84,12 +89,37 @@ def normalize_path(path: str) -> str:
     return "/" + "/".join(segments)
 
 
-def children_url(path: str) -> URL:
-    """URL der Kinder eines Ordners; ``path`` muss aus :func:`normalize_path` stammen."""
+def _item_address(path: str) -> str:
+    """Graph-Adresse eines Elements (ohne Basis-URL); ``path`` muss aus :func:`normalize_path` stammen."""
     if path == "/":
-        return URL(f"{GRAPH_BASE_URL}/me/drive/root/children", encoded=True)
+        return "/me/drive/root"
     encoded = "/".join(quote(segment, safe="") for segment in path.strip("/").split("/"))
-    return URL(f"{GRAPH_BASE_URL}/me/drive/root:/{encoded}:/children", encoded=True)
+    return f"/me/drive/root:/{encoded}:"
+
+
+def _url(address: str) -> URL:
+    return URL(f"{GRAPH_BASE_URL}{address}", encoded=True)
+
+
+def children_url(path: str) -> URL:
+    """URL der Kinder eines Ordners."""
+    return _url(f"{_item_address(path)}/children")
+
+
+def item_url(path: str) -> URL:
+    """URL der Metadaten eines Elements (bei Pfaden ohne abschließenden Doppelpunkt, wie Graph es erwartet)."""
+    return _url(_item_address(path).removesuffix(":"))
+
+
+def content_url(path: str) -> URL:
+    """URL des Inhalts einer Datei."""
+    return _url(f"{_item_address(path)}/content")
+
+
+def search_url(path: str, query: str) -> URL:
+    """URL der Suche ab ``path`` (``/`` = ganzes Laufwerk). Einfache Anführungszeichen werden für OData verdoppelt."""
+    escaped = quote(query.replace("'", "''"), safe="")
+    return _url(f"{_item_address(path)}/search(q='{escaped}')")
 
 
 def is_graph_url(url: URL) -> bool:
@@ -120,8 +150,19 @@ def parse_retry_after(value: str | None, *, now: float | None = None) -> float |
     return max(0.0, moment.timestamp() - (time.time() if now is None else now))
 
 
+@dataclass(slots=True)
+class _Answer:
+    """Eine Graph-Antwort: Status, JSON (Fehler/Erfolg), Rohdaten (Inhalt), Retry-After, Location (Weiterleitung)."""
+
+    status: int
+    body: Any = None
+    data: bytes | None = None
+    retry_after: float | None = None
+    location: str | None = None
+
+
 class GraphClient:
-    """GET-Zugriffe auf Graph; JSON-Antworten als dict."""
+    """GET-Zugriffe auf Graph: JSON-Antworten und Dateiinhalte."""
 
     def __init__(
         self,
@@ -137,6 +178,27 @@ class GraphClient:
 
     async def get_json(self, url: URL, params: Mapping[str, str] | None = None) -> dict[str, Any]:
         """GET mit Token-Erneuerung, Drosselungs-Wiederholung und Fehlerabbildung."""
+        answer = await self._execute(url, params, max_bytes=None)
+        if not isinstance(answer.body, dict):
+            raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=answer.status)
+        return answer.body
+
+    async def get_content(self, url: URL, max_bytes: int) -> bytes:
+        """Dateiinhalt laden, höchstens ``max_bytes`` (sonst ``GraphError("too_large")``).
+
+        Graph antwortet auf ``…/content`` mit einer Weiterleitung auf eine vorab signierte Download-URL. Diese wird
+        ohne Authorization-Header abgerufen – das Graph-Token verlässt Graph also nie –, nur über HTTPS und nicht an
+        IP-Adressen oder ``localhost``.
+        """
+        answer = await self._execute(url, None, max_bytes=max_bytes)
+        if answer.data is not None:
+            return answer.data
+        if answer.location is None:
+            raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=answer.status)
+        return await self._download(answer.location, max_bytes)
+
+    async def _execute(self, url: URL, params: Mapping[str, str] | None, *, max_bytes: int | None) -> _Answer:
+        """Gemeinsame Schleife: Token erneuern bei 401 (einmal), Drosselung abwarten (D16), Fehler abbilden."""
         if not is_graph_url(url):
             # Schützt das Token: nichts außer Graph wird angefragt (z. B. manipulierter nextLink).
             raise GraphError("invalid_response", "Microsoft Graph returned a link to an unexpected host")
@@ -144,32 +206,30 @@ class GraphClient:
         attempt = 0
         while True:
             attempt += 1
-            status, body, retry_after = await self._request(url, params)
-            if status == HTTPStatus.OK:
-                if not isinstance(body, dict):
-                    raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=status)
-                return body
-            if status == HTTPStatus.UNAUTHORIZED and not token_refreshed:
+            answer = await self._request(url, params, max_bytes=max_bytes)
+            if answer.status == HTTPStatus.OK or (max_bytes is not None and answer.location is not None):
+                return answer
+            if answer.status == HTTPStatus.UNAUTHORIZED and not token_refreshed:
                 # Token vielleicht widerrufen, obwohl nicht abgelaufen: einmal erneuern und wiederholen.
                 token_refreshed = True
                 self._expire_token()
                 continue
-            if status in _RETRYABLE:
-                wait = GRAPH_DEFAULT_RETRY_AFTER_S if retry_after is None else retry_after
+            if answer.status in _RETRYABLE:
+                wait = GRAPH_DEFAULT_RETRY_AFTER_S if answer.retry_after is None else answer.retry_after
                 if wait > GRAPH_MAX_RETRY_AFTER_S or attempt >= GRAPH_MAX_ATTEMPTS:
-                    _LOGGER.warning("Microsoft Graph drosselt (HTTP %s), Versuch %s; Abbruch", status, attempt)
+                    _LOGGER.warning("Microsoft Graph drosselt (HTTP %s), Versuch %s; Abbruch", answer.status, attempt)
                     raise GraphError(
                         "throttled",
                         f"OneDrive is throttling requests; try again in about {max(1, round(wait))} seconds",
-                        status=status,
+                        status=answer.status,
                     )
-                _LOGGER.debug("Microsoft Graph drosselt (HTTP %s), warte %.1f s", status, wait)
+                _LOGGER.debug("Microsoft Graph drosselt (HTTP %s), warte %.1f s", answer.status, wait)
                 await self._sleep(wait)
                 continue
-            raise self._error_for(status, body)
+            raise self._error_for(answer.status, answer.body)
 
-    async def _request(self, url: URL, params: Mapping[str, str] | None) -> tuple[int, Any, float | None]:
-        """Eine Anfrage: (Status, JSON oder None, Retry-After)."""
+    async def _request(self, url: URL, params: Mapping[str, str] | None, *, max_bytes: int | None) -> _Answer:
+        """Eine Anfrage. Mit ``max_bytes`` (Inhalt): keine automatische Weiterleitung, Body begrenzt gelesen."""
         try:
             await self._session.async_ensure_token_valid()
         except OAuth2TokenRequestReauthError as err:
@@ -180,13 +240,49 @@ class GraphClient:
             raise GraphError("connection", "Could not reach Microsoft to renew the access token") from err
         try:
             response = await self._session.async_request(
-                "GET", str(url), params=dict(params) if params else None, timeout=ClientTimeout(total=GRAPH_TIMEOUT_S)
+                "GET",
+                str(url),
+                params=dict(params) if params else None,
+                timeout=ClientTimeout(total=GRAPH_TIMEOUT_S),
+                # Beim Inhalt die Weiterleitung selbst behandeln, damit das Token nicht mitgeschickt wird.
+                allow_redirects=max_bytes is None,
             )
             async with response:
-                return response.status, await _json_or_none(response), parse_retry_after(response.headers.get("Retry-After"))
+                answer = _Answer(status=response.status, retry_after=parse_retry_after(response.headers.get("Retry-After")))
+                if max_bytes is not None and response.status == HTTPStatus.OK:
+                    answer.data = await _read_limited(response, max_bytes)
+                elif max_bytes is not None and response.status in _REDIRECTS:
+                    answer.location = response.headers.get("Location")
+                    if not answer.location:
+                        raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response")
+                else:
+                    answer.body = await _json_or_none(response)
+                return answer
         except (ClientError, TimeoutError) as err:
             _LOGGER.warning("Microsoft Graph nicht erreichbar: %s", type(err).__name__)
             raise GraphError("connection", "Could not reach Microsoft Graph") from err
+
+    async def _download(self, location: str, max_bytes: int) -> bytes:
+        """Vorab signierte Download-URL ohne Token abrufen."""
+        try:
+            target = URL(location)
+        except ValueError as err:
+            raise GraphError("invalid_response", "Microsoft Graph returned an invalid download link") from err
+        if not is_safe_download_url(target):
+            _LOGGER.warning("Download-Link von Microsoft Graph abgelehnt (kein HTTPS oder unzulässiger Host)")
+            raise GraphError("invalid_response", "Microsoft Graph returned an invalid download link")
+        session = async_get_clientsession(self._session.hass)
+        try:
+            async with session.get(target, timeout=ClientTimeout(total=DOWNLOAD_TIMEOUT_S)) as response:
+                if response.status != HTTPStatus.OK:
+                    _LOGGER.warning("OneDrive-Download antwortete mit HTTP %s", response.status)
+                    if response.status == HTTPStatus.NOT_FOUND:
+                        raise GraphError("not_found", "Not found in OneDrive", status=response.status)
+                    raise GraphError("server_error", f"OneDrive download failed (HTTP {response.status})", status=response.status)
+                return await _read_limited(response, max_bytes)
+        except (ClientError, TimeoutError) as err:
+            _LOGGER.warning("OneDrive-Download nicht erreichbar: %s", type(err).__name__)
+            raise GraphError("connection", "Could not download the file from OneDrive") from err
 
     def _expire_token(self) -> None:
         """Gespeichertes Token als abgelaufen markieren, damit die nächste Anfrage es erneuert."""
@@ -207,6 +303,32 @@ class GraphClient:
         if status >= HTTPStatus.INTERNAL_SERVER_ERROR:
             return GraphError("server_error", f"OneDrive is temporarily unavailable (HTTP {status})", status=status)
         return GraphError("bad_request", f"OneDrive rejected the request (HTTP {status})", status=status)
+
+
+def is_safe_download_url(url: URL) -> bool:
+    """HTTPS, ohne Zugangsdaten in der URL, Hostname (keine IP-Adresse, nicht ``localhost``) mit Punkt."""
+    host = url.host
+    if url.scheme != "https" or not host or url.user is not None or url.password is not None:
+        return False
+    try:
+        ip_address(host.strip("[]"))
+    except ValueError:
+        pass
+    else:
+        return False
+    return "." in host and host.rstrip(".").lower() not in {"localhost"} and not host.lower().endswith(".localhost")
+
+
+async def _read_limited(response: ClientResponse, max_bytes: int) -> bytes:
+    """Body lesen, aber nie mehr als ``max_bytes`` – unabhängig von Content-Length oder Metadaten."""
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in response.content.iter_chunked(64 * 1024):
+        total += len(chunk)
+        if total > max_bytes:
+            raise GraphError("too_large", "The file is larger than the configured limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 async def _json_or_none(response: ClientResponse) -> Any:

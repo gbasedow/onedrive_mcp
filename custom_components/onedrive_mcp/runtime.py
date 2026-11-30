@@ -19,7 +19,6 @@ class RuntimeData:
     session: OAuth2Session
     graph: GraphClient
     server: McpServer
-    allowed_user_id: str  # der einzige HA-Benutzer, den der Endpunkt zulässt (D3, D13)
     audit: AuditStorage
 
 

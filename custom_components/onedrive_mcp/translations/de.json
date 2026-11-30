@@ -52,10 +52,29 @@
     }
   },
   "options": {
+    "error": {
+      "invalid_user": "Bitte einen aktiven Home-Assistant-Benutzer auswählen.",
+      "invalid_tools": "Unbekanntes Tool ausgewählt.",
+      "out_of_range": "Wert außerhalb des erlaubten Bereichs."
+    },
     "step": {
       "init": {
-        "description": "**Verbindungs-URL:** `{url}`\n\n**claude.ai:** Benutzerdefinierten Connector mit dieser URL anlegen und als erlaubter Home-Assistant-Benutzer anmelden.\n\n**Claude Code:** Als erlaubter Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), dann ausführen:\n\n`{claude_code}`\n\nTool-Schalter, Bestätigung und Audit-Log-Einstellungen folgen in späteren Versionen. Voreinstellung: nur lesende Tools.",
-        "title": "MCP-Zugriff"
+        "data": {
+          "allowed_user": "Erlaubter Benutzer",
+          "enabled_tools": "Eingeschaltete Tools",
+          "audit_retention_days": "Audit-Log aufbewahren (Tage)",
+          "max_text_mb": "Maximale Größe von Textdateien",
+          "max_file_mb": "Maximale Größe von Bildern und PDFs"
+        },
+        "data_description": {
+          "allowed_user": "Nur die Zugriffstokens dieses Benutzers dürfen den Endpunkt nutzen. Ein Wechsel wirkt sofort und wird im Audit-Log vermerkt.",
+          "enabled_tools": "Nur eingeschaltete Tools sind für Claude sichtbar und aufrufbar. Voreinstellung: nur lesende Tools.",
+          "audit_retention_days": "1 bis 365 Tage.",
+          "max_text_mb": "Größere Textdateien liefern nur Metadaten und den Weblink (1 bis 50 MB).",
+          "max_file_mb": "Größere Bilder und PDFs liefern nur Metadaten und den Weblink (1 bis 50 MB)."
+        },
+        "description": "**Verbindungs-URL:** `{url}`\n\n**claude.ai:** Benutzerdefinierten Connector mit dieser URL anlegen und als erlaubter Home-Assistant-Benutzer anmelden.\n\n**Claude Code:** Als erlaubter Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), dann ausführen:\n\n`{claude_code}`\n\nAlle Einstellungen wirken sofort.",
+        "title": "MCP-Zugriff und Tools"
       }
     }
   }

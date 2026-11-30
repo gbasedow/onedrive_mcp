@@ -97,3 +97,29 @@ Der Options-Flow kommt nicht erst mit M5, sondern schrittweise: Tool-Schalter (D
 und ggf. Wechsel des erlaubten Benutzers in M3; Ausnahmen vom Bestätigungscode (D8) in M4 zusammen mit dem
 Bestätigungscode. Grund: Die ORGANIZE-Tools aus M4 sind standardmäßig aus und wären ohne Schalter bis M5 nicht nutzbar.
 M5 reiht nur noch das DELETE-Tool ein.
+
+## D18 – `onedrive_download(path, offset)`
+Text (Endung/MIME, z. B. txt, md, csv, json) als Text, Bilder (PNG, JPEG, GIF, WebP) als MCP-Bild, PDFs als
+extrahierter Text (`pypdf` 7.1.1 wie gmx_mail_mcp, höchstens 500 Seiten / 2 Mio. Zeichen, im Executor). Bild und PDF
+werden an den Bytes geprüft, nicht nur an Endung/MIME. Text und PDF-Text kommen in Abschnitten von 200 000 Zeichen
+(`offset`/`next_offset`). Limits: Text 1 MB, Bild/PDF 10 MB, beide im Options-Flow 1–50 MB. Die Größe wird vor dem
+Laden geprüft und beim Laden nie mehr als das Limit gelesen. Andere Formate, zu Großes oder nicht Lesbares: nur
+Metadaten, `reason` und `webUrl`. Der Inhalt kommt über die von Graph gelieferte, vorab signierte Download-Adresse;
+die wird ohne Authorization-Header abgerufen, nur über HTTPS und nicht an IP-Adressen oder `localhost`.
+
+## D19 – `onedrive_search(query, path, limit)`
+`query` 1–200 Zeichen, `path` optional (ohne: ganzes Laufwerk, mit: dieser Ordner samt Unterordnern), `limit` wie
+bei `onedrive_list`. Ausgabe wie `onedrive_list` plus `path` je Treffer (aus `parentReference.path`, sonst `null`).
+Treffer mit bekanntem Pfad außerhalb des Ordners werden verworfen. Der Suchbegriff wird nicht ins Audit-Log
+geschrieben.
+
+## D20 – `onedrive_get_audit_log(limit)` und einstellbare Aufbewahrung
+`limit` 1–500, Standard 50, neueste zuerst; der Aufruf selbst wird protokolliert. Aufbewahrung im Options-Flow
+1–365 Tage (Standard 90); unbrauchbare Werte führen zum Standard.
+
+## D21 – Options-Flow in M3
+Felder: erlaubter Benutzer, eingeschaltete Tools, Aufbewahrung, Größenlimit Text, Größenlimit Bild/PDF; dazu
+Verbindungs-URL und Claude-Code-Befehl. Alles wirkt ohne Neuladen. Der Endpunkt liest den erlaubten Benutzer je
+Anfrage aus den Entry-Daten; ein Wechsel wird im Audit-Log vermerkt (`tool="options"`, `outcome="allowed_user_changed"`,
+neuer und bisheriger Benutzer). Die Tool-Auswahl wird ab dem ersten Speichern explizit gespeichert (`enabled_tools`,
+`known_tools`).

@@ -5,7 +5,7 @@ für HAs IP-Sperre) -> Entry geladen (404) -> der für den Entry gewählte HA-Be
 Transportregeln. Ohne Token verrät der Endpunkt also nicht, welche Entries existieren. Tokens werden nur aus dem
 Authorization-Header gelesen. GET (Server-Sent Events) und DELETE (Sitzungen) gibt es nicht: 405.
 
-Anfragegröße: HAs Standard (16 MiB) – M2 hat keine Uploads.
+Anfragegröße: HAs Standard (16 MiB) – bisher gibt es keine Uploads (folgen in M4).
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .auth import AuthOutcome, async_unauthorized, authenticate
-from .const import DOMAIN
+from .const import CONF_ALLOWED_USER, DOMAIN
 from .mcp.protocol import REQUEST_USER, SUPPORTED_PROTOCOL_VERSIONS, MessageKind, parse_error
 
 if TYPE_CHECKING:
@@ -62,7 +62,7 @@ class McpView(HomeAssistantView):
             outcome = parse_error()
         else:
             # Die View lässt nur den erlaubten Benutzer zu, also ist das die ID des Aufrufers; das Audit-Log speichert sie.
-            user_token = REQUEST_USER.set(entry.runtime_data.allowed_user_id)
+            user_token = REQUEST_USER.set(entry.data[CONF_ALLOWED_USER])
             try:
                 outcome = await entry.runtime_data.server.handle_message(message)
             finally:
@@ -88,7 +88,8 @@ async def _admitted_entry(request: web.Request, entry_id: str) -> OneDriveMcpCon
     # runtime_data survives an unload, so the state decides whether the endpoint is live.
     if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
         return _plain(HTTPStatus.NOT_FOUND, "Unknown endpoint")
-    if not _user_allowed(auth.user, entry.runtime_data.allowed_user_id):
+    # Je Anfrage aus den Entry-Daten gelesen: ein Wechsel im Options-Flow wirkt sofort (D21).
+    if not _user_allowed(auth.user, entry.data.get(CONF_ALLOWED_USER)):
         # Gleiche Antwort für jeden Grund; das Log nennt kein Token.
         _LOGGER.warning("MCP-Anfrage eines nicht erlaubten Benutzers für Entry %s abgewiesen", entry.entry_id)
         return _plain(HTTPStatus.FORBIDDEN, "User not allowed")
@@ -109,8 +110,8 @@ def _check_transport(request: web.Request) -> web.Response | None:
     return None
 
 
-def _user_allowed(user: User, allowed_user_id: str) -> bool:
-    return user.is_active and not user.system_generated and user.id == allowed_user_id
+def _user_allowed(user: User, allowed_user_id: object) -> bool:
+    return isinstance(allowed_user_id, str) and user.is_active and not user.system_generated and user.id == allowed_user_id
 
 
 def _origin_allowed(request: web.Request) -> bool:

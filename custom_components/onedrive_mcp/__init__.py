@@ -1,4 +1,4 @@
-"""OneDrive MCP: MCP-Server für ein persönliches Microsoft OneDrive, betrieben in Home Assistant (Stand M2).
+"""OneDrive MCP: MCP-Server für ein persönliches Microsoft OneDrive, betrieben in Home Assistant (Stand M3).
 
 Ein Config-Entry je OneDrive mit eigenem Endpunkt ``/api/onedrive_mcp/<entry_id>/mcp``. Home Assistant prüft das
 Access-Token; die View lässt nur den für den Entry gewählten Benutzer zu (D3, D13). Graph-Zugriffe laufen über die
@@ -52,15 +52,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) 
 
     graph = GraphClient(session, on_auth_failed=_auth_failed)
     audit = await async_load_audit(hass, entry.entry_id, lambda: entry.options)
-    tools = build_tools(ToolContext(graph=graph, audit=audit.audit))
+    tools = build_tools(ToolContext(graph=graph, audit=audit.audit, options=lambda: entry.options, executor=hass.async_add_executor_job))
     integration = await async_get_integration(hass, DOMAIN)
     server = McpServer(
         name=DOMAIN,
         version=str(integration.version),
-        # Je Nachricht gelesen: ein Tool-Schalter (ab M5) wirkt ohne Neuladen.
+        # Je Nachricht gelesen: Tool-Schalter im Options-Flow wirken ohne Neuladen.
         tools=lambda: enabled_tools(tools, entry.options),
     )
-    entry.runtime_data = RuntimeData(session=session, graph=graph, server=server, allowed_user_id=allowed_user, audit=audit)
+    entry.runtime_data = RuntimeData(session=session, graph=graph, server=server, audit=audit)
     return True
 
 

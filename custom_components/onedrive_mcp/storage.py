@@ -10,7 +10,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 
 from .audit import AuditLog
-from .const import CONF_AUDIT_RETENTION_DAYS, DEFAULT_AUDIT_RETENTION_DAYS, DOMAIN
+from .const import (
+    AUDIT_RETENTION_MAX_DAYS,
+    AUDIT_RETENTION_MIN_DAYS,
+    CONF_AUDIT_RETENTION_DAYS,
+    DEFAULT_AUDIT_RETENTION_DAYS,
+    DOMAIN,
+)
 
 STORAGE_VERSION = 1
 SAVE_DELAY_S = 5
@@ -34,11 +40,14 @@ class AuditStorage:
 
 
 def _retention(options: Mapping[str, Any]) -> int:
-    # M2: kein Options-Flow-Feld, also immer der Standard (90 Tage); ab M3 einstellbar.
+    # Options-Flow (D20); fehlt der Wert oder ist er unbrauchbar: Standard (90 Tage).
     try:
-        return int(options.get(CONF_AUDIT_RETENTION_DAYS, DEFAULT_AUDIT_RETENTION_DAYS))
+        days = int(options.get(CONF_AUDIT_RETENTION_DAYS, DEFAULT_AUDIT_RETENTION_DAYS))
     except TypeError, ValueError:
         return DEFAULT_AUDIT_RETENTION_DAYS
+    if not AUDIT_RETENTION_MIN_DAYS <= days <= AUDIT_RETENTION_MAX_DAYS:
+        return DEFAULT_AUDIT_RETENTION_DAYS
+    return days
 
 
 async def async_load_audit(hass: HomeAssistant, entry_id: str, options: Callable[[], Mapping[str, Any]]) -> AuditStorage:

@@ -17,14 +17,15 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
 `docs/DECISIONS.md` (D1–D12), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **M2 abgeschlossen** (0.1.0):
+Architektur siehe `SPEC.md`. Aktueller Stand: **M3 abgeschlossen** (0.2.0):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
-  Reauth; Options-Dialog zeigt nur Verbindungsdaten.
-- `http.py` + `auth.py` (Endpunkt), `mcp/protocol.py`, `mcp/registry.py`, `mcp/tools/list_folder.py`
-  (`onedrive_list`, D15), `client/graph.py` (D16), `audit.py` + `storage.py` (minimales Audit-Log, D14).
-- Noch nicht: weitere Tools, `onedrive_get_audit_log`, Tool-Schalter/Optionen, Bestätigungscode.
+  Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
+- `http.py` + `auth.py` (Endpunkt), `mcp/protocol.py`, `mcp/registry.py`, Tools in `mcp/tools/`
+  (`onedrive_list` D15, `onedrive_search` D19, `onedrive_download` D18, `onedrive_get_audit_log` D20; gemeinsame
+  Bausteine in `common.py`), `client/graph.py` (D16, D18), `extract.py` (Text/Bild/PDF), `audit.py` + `storage.py`.
+- Noch nicht: ändernde/löschende Tools, Bestätigungscode, Uploads.
 
-Nächster Schritt: M3 laut `SPEC.md` Abschnitt 7 – Vorgehen vorher mit dem Nutzer abstimmen.
+Nächster Schritt: M4 laut `SPEC.md` Abschnitt 7 – Vorgehen vorher mit dem Nutzer abstimmen.
 
 ## 3. Arbeitsregeln
 

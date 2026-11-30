@@ -1,4 +1,4 @@
-"""Config-Flow (M1, M2): Microsoft-Login per OAuth2, erlaubter HA-Benutzer; Options-Dialog mit den Verbindungsdaten.
+"""Config-Flow (M1–M3): Microsoft-Login per OAuth2, erlaubter HA-Benutzer; Options-Dialog mit Einstellungen.
 
 Ablauf: Anwendungsanmeldedaten wählen (application_credentials) -> Microsoft-Login (/consumers/, nur persönliche
 Konten) -> Token holen (HA-Helfer ``config_entry_oauth2_flow``) -> einmal ``GET /me/drive`` als Nachweis, dass das
@@ -11,7 +11,8 @@ Code, Logs oder dieses Repo (CLAUDE.md §3). Auch die Antwort von Graph wird nic
 Reauth: Läuft der Refresh-Token ab oder wird der Zugriff widerrufen, startet HA den Reauth-Flow; er muss mit
 demselben OneDrive abgeschlossen werden (``wrong_account`` sonst); der erlaubte Benutzer bleibt erhalten.
 
-Options-Dialog (M2): zeigt nur Verbindungs-URL und Claude-Code-Befehl; Tool-Schalter usw. folgen in M5.
+Options-Dialog (M3, D17): Tool-Schalter, Audit-Aufbewahrung, Größenlimits, erlaubter Benutzer, Verbindungsdaten.
+Ausnahmen vom Bestätigungscode folgen in M4.
 """
 
 from __future__ import annotations
@@ -22,15 +23,43 @@ from typing import Any, override
 
 import probatio
 from aiohttp import ClientError, ClientTimeout
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntry, ConfigEntryState, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_ACCESS_TOKEN, CONF_TOKEN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
-from homeassistant.helpers.selector import SelectOptionDict, SelectSelector, SelectSelectorConfig, SelectSelectorMode
+from homeassistant.helpers.selector import (
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .connect_info import claude_code_command, connection_url
-from .const import CONF_ALLOWED_USER, DEFAULT_TITLE, DOMAIN, GRAPH_BASE_URL, GRAPH_TIMEOUT_S, OAUTH2_SCOPES
+from .const import (
+    AUDIT_RETENTION_MAX_DAYS,
+    AUDIT_RETENTION_MIN_DAYS,
+    CONF_ALLOWED_USER,
+    CONF_AUDIT_RETENTION_DAYS,
+    CONF_ENABLED_TOOLS,
+    CONF_KNOWN_TOOLS,
+    CONF_MAX_FILE_MB,
+    CONF_MAX_TEXT_MB,
+    DEFAULT_AUDIT_RETENTION_DAYS,
+    DEFAULT_MAX_FILE_MB,
+    DEFAULT_MAX_TEXT_MB,
+    DEFAULT_TITLE,
+    DOMAIN,
+    GRAPH_BASE_URL,
+    GRAPH_TIMEOUT_S,
+    MAX_FILE_MB,
+    MIN_LIMIT_MB,
+    OAUTH2_SCOPES,
+)
+from .mcp.registry import TOOL_NAMES, TOOL_SPECS, enabled_tool_names
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -155,7 +184,7 @@ class OneDriveMcpFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
     @callback
     @override
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
-        """Options-Dialog (M2: nur Verbindungsdaten)."""
+        """Options-Dialog."""
         return OneDriveMcpOptionsFlow()
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
@@ -169,16 +198,109 @@ class OneDriveMcpFlowHandler(AbstractOAuth2FlowHandler, domain=DOMAIN):
         return await self.async_step_user()
 
 
+def _int_in_range(value: Any, minimum: int, maximum: int) -> int | None:
+    """Ganzzahl (auch aus NumberSelector-float) in [minimum, maximum]; sonst None."""
+    if isinstance(value, bool) or not isinstance(value, int | float) or value != int(value):
+        return None
+    number = int(value)
+    return number if minimum <= number <= maximum else None
+
+
+def _options_schema(users: list[tuple[str, str]]) -> probatio.Schema:
+    tool_options = [SelectOptionDict(value=spec.name, label=f"{spec.name} ({spec.level.value})") for spec in TOOL_SPECS]
+
+    def _number(minimum: int, maximum: int, unit: str) -> NumberSelector:
+        return NumberSelector(NumberSelectorConfig(min=minimum, max=maximum, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement=unit))
+
+    return probatio.Schema(
+        {
+            probatio.Required(CONF_ALLOWED_USER): _user_selector(users),
+            probatio.Optional(CONF_ENABLED_TOOLS): SelectSelector(
+                SelectSelectorConfig(options=tool_options, multiple=True, mode=SelectSelectorMode.LIST)
+            ),
+            probatio.Required(CONF_AUDIT_RETENTION_DAYS): _number(AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS, "d"),
+            probatio.Required(CONF_MAX_TEXT_MB): _number(MIN_LIMIT_MB, MAX_FILE_MB, "MB"),
+            probatio.Required(CONF_MAX_FILE_MB): _number(MIN_LIMIT_MB, MAX_FILE_MB, "MB"),
+        }
+    )
+
+
 class OneDriveMcpOptionsFlow(OptionsFlow):
-    """Zeigt Verbindungs-URL und Claude-Code-Befehl; ändert keine Optionen (Schalter folgen in M5)."""
+    """Konfigurationsdialog (D17, D20, D21): Tool-Schalter, Aufbewahrung, Größenlimits, erlaubter Benutzer.
+
+    Zeigt außerdem Verbindungs-URL und Claude-Code-Befehl. Alle Einstellungen wirken ohne Neuladen: Tools, Limits und
+    Aufbewahrung werden je Aufruf gelesen, der erlaubte Benutzer je Anfrage aus den Entry-Daten.
+    """
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Hinweis anzeigen; Absenden lässt die Optionen unverändert."""
+        """Formular zeigen bzw. Eingaben prüfen und speichern."""
+        entry = self.config_entry
+        users = await selectable_users(self.hass)
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(data=dict(self.config_entry.options))
-        url = connection_url(self.hass, self.config_entry.entry_id)
+            options, errors = self._validate(user_input, {user_id for user_id, _ in users})
+            if not errors:
+                self._apply_allowed_user(str(user_input[CONF_ALLOWED_USER]))
+                return self.async_create_entry(data={**entry.options, **options})
+
+        current = {
+            CONF_ALLOWED_USER: entry.data.get(CONF_ALLOWED_USER),
+            CONF_ENABLED_TOOLS: sorted(enabled_tool_names(entry.options)),
+            CONF_AUDIT_RETENTION_DAYS: entry.options.get(CONF_AUDIT_RETENTION_DAYS, DEFAULT_AUDIT_RETENTION_DAYS),
+            CONF_MAX_TEXT_MB: entry.options.get(CONF_MAX_TEXT_MB, DEFAULT_MAX_TEXT_MB),
+            CONF_MAX_FILE_MB: entry.options.get(CONF_MAX_FILE_MB, DEFAULT_MAX_FILE_MB),
+        }
+        url = connection_url(self.hass, entry.entry_id)
         return self.async_show_form(
             step_id="init",
-            data_schema=probatio.Schema({}),
+            data_schema=self.add_suggested_values_to_schema(_options_schema(users), {**current, **(user_input or {})}),
+            errors=errors,
             description_placeholders={"url": url, "claude_code": claude_code_command(url)},
         )
+
+    @staticmethod
+    def _validate(user_input: dict[str, Any], user_ids: set[str]) -> tuple[dict[str, Any], dict[str, str]]:
+        """Eingaben prüfen; gibt (zu speichernde Optionen, Fehler je Feld) zurück."""
+        errors: dict[str, str] = {}
+        if user_input.get(CONF_ALLOWED_USER) not in user_ids:
+            errors[CONF_ALLOWED_USER] = "invalid_user"
+        chosen = user_input.get(CONF_ENABLED_TOOLS) or []
+        if not isinstance(chosen, list) or not set(chosen) <= TOOL_NAMES:
+            errors[CONF_ENABLED_TOOLS] = "invalid_tools"
+        numbers: dict[str, int] = {}
+        for key, minimum, maximum in (
+            (CONF_AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS),
+            (CONF_MAX_TEXT_MB, MIN_LIMIT_MB, MAX_FILE_MB),
+            (CONF_MAX_FILE_MB, MIN_LIMIT_MB, MAX_FILE_MB),
+        ):
+            if (number := _int_in_range(user_input.get(key), minimum, maximum)) is None:
+                errors[key] = "out_of_range"
+            else:
+                numbers[key] = number
+        if errors:
+            return {}, errors
+        options = {
+            # Katalogreihenfolge; ab jetzt explizit gespeichert (D10).
+            CONF_ENABLED_TOOLS: [spec.name for spec in TOOL_SPECS if spec.name in set(chosen)],
+            CONF_KNOWN_TOOLS: [spec.name for spec in TOOL_SPECS],
+            **numbers,
+        }
+        return options, {}
+
+    def _apply_allowed_user(self, new_user: str) -> None:
+        """Erlaubten Benutzer ändern (Entry-Daten) und den Wechsel im Audit-Log vermerken (D21)."""
+        entry = self.config_entry
+        previous = entry.data.get(CONF_ALLOWED_USER)
+        if new_user == previous:
+            return
+        self.hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_ALLOWED_USER: new_user})
+        _LOGGER.info("Erlaubter Benutzer für %s geändert", entry.title)
+        # Nur ein geladener Entry hat ein aktives Audit-Log (bei Setup-Fehler gibt es keinen Endpunkt, der etwas zuließe).
+        if entry.state is ConfigEntryState.LOADED:
+            entry.runtime_data.audit.audit.record(
+                tool="options",
+                level="config",
+                outcome="allowed_user_changed",
+                user=new_user,
+                previous_user=previous if isinstance(previous, str) else None,
+            )

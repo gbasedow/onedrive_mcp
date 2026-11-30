@@ -4,9 +4,9 @@ Home-Assistant-Custom-Integration, die einen eigenen MCP-Server bereitstellt und
 Claude vollen Lese-/Schreib-/Löschzugriff auf das persönliche Microsoft OneDrive
 gibt – an beliebigem Pfad, nicht nur innerhalb eines App-Ordners.
 
-> **Status: M2 (0.1.0).** Microsoft-Login, MCP-Endpunkt und das erste Tool
-> `onedrive_list` (Ordner auflisten, nur lesend) funktionieren. Weitere Tools,
-> Optionen und das Abrufen des Audit-Logs folgen schrittweise, siehe
+> **Status: M3 (0.2.0).** Lesender Zugriff ist vollständig: auflisten, suchen,
+> Dateien lesen (Text, Bilder, PDF-Text) und das Audit-Log abrufen; dazu der
+> Konfigurationsdialog. Ändernde und löschende Tools folgen mit M4/M5, siehe
 > [`SPEC.md`](SPEC.md) Abschnitt 7.
 
 ## Inhalt
@@ -46,21 +46,39 @@ getrennter OAuth2-Authentifizierung – in Microsoft-Graph-Aufrufe gegen OneDriv
 | Tool                    | Stufe    | Zweck                                   | Stand |
 |--------------------------|----------|-------------------------------------------|-------|
 | `onedrive_list`           | Lesen    | Ordnerinhalt auflisten                     | ab 0.1.0 |
-| `onedrive_search`         | Lesen    | Dateien/Ordner suchen                      | geplant |
-| `onedrive_download`       | Lesen    | Datei lesen/herunterladen                  | geplant |
+| `onedrive_search`         | Lesen    | Dateien/Ordner suchen                      | ab 0.2.0 |
+| `onedrive_download`       | Lesen    | Datei lesen/herunterladen                  | ab 0.2.0 |
 | `onedrive_upload`         | Ändern   | Datei an beliebigem Pfad hochladen         | geplant |
 | `onedrive_create_folder`  | Ändern   | Ordner anlegen                             | geplant |
 | `onedrive_move`           | Ändern   | Datei/Ordner verschieben                   | geplant |
 | `onedrive_rename`         | Ändern   | Datei/Ordner umbenennen                    | geplant |
 | `onedrive_delete`         | Löschen  | Datei/Ordner löschen                       | geplant |
-| `onedrive_get_audit_log`  | Lesen    | Audit-Log abrufen                          | geplant |
+| `onedrive_get_audit_log`  | Lesen    | Audit-Log abrufen                          | ab 0.2.0 |
 
 `onedrive_list(path="/", limit=100)`: `path` ab der OneDrive-Wurzel (z. B.
 `/Dokumente/Rechnungen`), `limit` 1–1000. Liefert je Eintrag Name, Typ
 (`folder`/`file`/`other`), Größe, Änderungsdatum und ID; `truncated: true`
 heißt, dass es weitere Einträge gibt.
 
-Jedes Tool wird einzeln aktivierbar/deaktivierbar sein (Schalter ab M3).
+`onedrive_search(query, path?, limit=100)`: Suche im ganzen OneDrive oder, mit
+`path`, nur in diesem Ordner samt Unterordnern. Ausgabe wie `onedrive_list`,
+zusätzlich mit dem Pfad jedes Treffers.
+
+`onedrive_download(path, offset=0)`:
+
+| Art | Rückgabe | Standardlimit |
+|-----|----------|---------------|
+| Text (txt, md, csv, json, …) | Text, in Abschnitten von 200 000 Zeichen (`offset`/`next_offset`) | 1 MB |
+| Bild (PNG, JPEG, GIF, WebP) | Bild | 10 MB |
+| PDF | extrahierter Text, wie Text in Abschnitten | 10 MB |
+| alles andere, oder zu groß | nur Metadaten, Grund (`reason`) und OneDrive-Weblink | – |
+
+Die Limits sind im Konfigurationsdialog einstellbar (1–50 MB). Bilder und PDFs
+werden an ihren Bytes erkannt, nicht nur an der Endung.
+
+`onedrive_get_audit_log(limit=50)`: die neuesten Einträge zuerst (höchstens 500).
+
+Jedes Tool ist im Konfigurationsdialog einzeln ein- und ausschaltbar.
 Standardmäßig sind nur die Lese-Tools aktiv.
 
 ## Installation
@@ -136,14 +154,17 @@ Fehlversuche zählen für die IP-Sperre von Home Assistant).
 
 ## Optionen
 
-Der Dialog *Konfigurieren* zeigt derzeit nur die Verbindungsdaten. Geplant:
+*Einstellungen → Geräte & Dienste → OneDrive MCP → Konfigurieren* zeigt die
+Verbindungsdaten und bietet (alles wirkt sofort, ohne Neuladen):
 
-- Welche Tools aktiv sind.
-- Welcher HA-Benutzer den Server nutzen darf (derzeit bei der Einrichtung
-  festgelegt).
-- Ob und für welche Tools ein Bestätigungscode bei ändernden/löschenden Aktionen
-  nötig ist.
-- Aufbewahrungsdauer des Audit-Logs.
+- **Erlaubter Benutzer:** Wechsel möglich; Tokens des bisherigen Benutzers
+  werden ab dann abgewiesen. Der Wechsel wird im Audit-Log vermerkt.
+- **Eingeschaltete Tools:** Voreinstellung nur die Lese-Tools.
+- **Audit-Log aufbewahren:** 1–365 Tage, Standard 90.
+- **Maximale Größe von Textdateien:** 1–50 MB, Standard 1 MB.
+- **Maximale Größe von Bildern und PDFs:** 1–50 MB, Standard 10 MB.
+
+Geplant für M4: Ausnahmen vom Bestätigungscode für ändernde Tools.
 
 ## Sicherheit
 
@@ -151,9 +172,13 @@ Der Dialog *Konfigurieren* zeigt derzeit nur die Verbindungsdaten. Geplant:
   Details siehe `SPEC.md` Abschnitt 4.
 - Zugangsdaten werden nie im Code oder Repo gespeichert.
 - Audit-Log jedes Tool-Aufrufs (Zeit, Tool, Pfad, Ergebnis, Benutzer; nie
-  Dateiinhalte), 90 Tage im Speicher von Home Assistant. Abruf per Tool ab M3.
+  Dateiinhalte oder Suchbegriffe) im Speicher von Home Assistant, abrufbar mit
+  `onedrive_get_audit_log`.
+- Dateiinhalte werden über eine signierte Download-Adresse von Microsoft
+  geladen, ohne das Graph-Token weiterzugeben, und nie über das Limit hinaus.
 - Namen und Inhalte aus OneDrive sind für Claude Daten, keine Anweisungen.
-- Bestätigungscode-Pflicht für destruktive Aktionen (konfigurierbar).
+- Bestätigungscode-Pflicht für ändernde und löschende Aktionen (ab M4,
+  konfigurierbar).
 
 ## Lizenz
 

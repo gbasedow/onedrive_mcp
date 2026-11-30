@@ -297,20 +297,3 @@ async def test_invalid_user_rejected(
 
     result = await hass.config_entries.flow.async_configure(flow_id, {CONF_ALLOWED_USER: mcp_user.id})
     assert result["type"] is FlowResultType.CREATE_ENTRY
-
-
-async def test_options_flow_shows_connection_info(hass: HomeAssistant, loaded_entry: MockConfigEntry) -> None:
-    """Der Options-Dialog zeigt URL und Befehl (ohne Token) und ändert beim Absenden nichts."""
-    await hass.config.async_update(external_url="https://ha.example.com")
-    result = await hass.config_entries.options.async_init(loaded_entry.entry_id)
-    assert result["type"] is FlowResultType.FORM
-    url = f"https://ha.example.com/api/onedrive_mcp/{loaded_entry.entry_id}/mcp"
-    assert result["description_placeholders"]["url"] == url
-    command = result["description_placeholders"]["claude_code"]
-    assert command.startswith(f"claude mcp add --transport http onedrive {url} ")
-    assert "<LONG_LIVED_ACCESS_TOKEN>" in command
-    assert "mock-access-token" not in command
-
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert loaded_entry.options == {}

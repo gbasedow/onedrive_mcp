@@ -10,6 +10,21 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
 - `hacs.json`, `.gitignore`, `LICENSE` (MIT)
 
+## [0.2.0] - 2026-12-01
+
+M3: lesender Zugriff vollständig, Konfigurationsdialog.
+
+### Hinzugefügt
+- `onedrive_download(path, offset)`: Text, Bilder, PDF-Text; Größenlimits; Download ohne Token-Weitergabe (D18).
+- `onedrive_search(query, path, limit)`: ganzes Laufwerk oder ab Ordner (D19).
+- `onedrive_get_audit_log(limit)` (D20).
+- Konfigurationsdialog: Tool-Schalter, Audit-Aufbewahrung, Größenlimits, Wechsel des erlaubten Benutzers (D21).
+- Abhängigkeit `pypdf==7.1.1`.
+
+### Geändert
+- Der erlaubte Benutzer wird je Anfrage aus den Entry-Daten gelesen (Wechsel wirkt sofort).
+- Planung: Options-Flow schrittweise ab M3 (D17).
+
 ## [0.1.0] - 2026-11-30
 
 M2: MCP-Endpunkt und erstes Tool.

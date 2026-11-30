@@ -4,7 +4,9 @@ Jeder ``tools/call`` eines vorhandenen, eingeschalteten Tools wird festgehalten:
 Anzahl, Pfad, HA-Benutzer-ID und ggf. ein kurzer Fehlercode. Niemals Dateiinhalte oder Tokens. Pfade werden von
 Steuer- und unsichtbaren Zeichen bereinigt und gekürzt.
 
-Aufbewahrung: ``retention_days`` (M2: fest 90 Tage, einstellbar ab M3) und höchstens ``MAX_ENTRIES`` Einträge.
+Außerdem vermerkt: der Wechsel des erlaubten Benutzers im Options-Flow (``tool="options"``, D21).
+
+Aufbewahrung: ``retention_days`` (Options-Flow, 1–365 Tage, Standard 90) und höchstens ``MAX_ENTRIES`` Einträge.
 Die Persistenz (``Store``) verdrahtet ``storage.py``; hier wird nur ``on_change`` aufgerufen.
 """
 
@@ -71,6 +73,7 @@ class AuditLog:
         count: Any = None,
         user: str | None = None,
         error: Any = None,
+        previous_user: str | None = None,
     ) -> dict[str, Any]:
         """Einen Eintrag speichern. Nur Werte passenden Typs werden übernommen."""
         entry: dict[str, Any] = {
@@ -84,6 +87,8 @@ class AuditLog:
         }
         if isinstance(error, str) and error:
             entry["error"] = clean_text(error, MAX_ERROR_CHARS)
+        if previous_user:
+            entry["previous_user"] = previous_user
         self._entries.append(entry)
         self._prune()
         self.on_change()
