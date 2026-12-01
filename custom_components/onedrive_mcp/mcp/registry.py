@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from ..audit import AuditLog
-from ..const import CONF_ENABLED_TOOLS, Permission
+from ..confirm import ConfirmTokens
+from ..const import CONF_ENABLED_TOOLS, CONF_TOOLS_WITHOUT_CONFIRMATION, Permission
 from .protocol import REQUEST_USER, Tool, ToolResult
 
 if TYPE_CHECKING:
@@ -40,6 +41,8 @@ class ToolContext:
     # Führt blockierende Arbeit (PDF-Text) außerhalb der Event-Loop aus; in HA: hass.async_add_executor_job.
     # Ohne Home Assistant (Tests): direkt ausführen.
     executor: Executor = _run_inline
+    # Bestätigungscodes (D27); Schlüssel nur im Speicher.
+    tokens: ConfirmTokens = field(default_factory=ConfirmTokens)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,17 +52,27 @@ class ToolSpec:
     name: str
     level: Permission
     build: Callable[[ToolContext], Tool]
+    # Zwei Schritte (Vorschau + Bestätigungscode), außer in ``tools_without_confirmation`` gewählt (D8).
+    confirmable: bool = False
+
+
+def skips_confirmation(options: Mapping[str, Any], name: str) -> bool:
+    """Ob ``name`` ohne Vorschau und Code läuft (D8); nur bestätigungspflichtige Tools können gewählt werden."""
+    chosen = options.get(CONF_TOOLS_WITHOUT_CONFIRMATION)
+    # Vor dem Katalog definiert: Tool-Module importieren diese Funktion; CONFIRMABLE_TOOLS wird erst beim Aufruf gelesen.
+    return name in CONFIRMABLE_TOOLS and isinstance(chosen, list) and name in chosen
 
 
 def _specs() -> tuple[ToolSpec, ...]:
     # Hier importiert: die Tool-Module importieren ToolContext/ToolSpec aus diesem Modul.
-    from .tools import audit_log, download, list_folder, search  # noqa: PLC0415
+    from .tools import audit_log, download, list_folder, organize, search  # noqa: PLC0415
 
-    return (list_folder.SPEC, search.SPEC, download.SPEC, audit_log.SPEC)
+    return (list_folder.SPEC, search.SPEC, download.SPEC, audit_log.SPEC, *organize.SPECS)
 
 
 TOOL_SPECS: tuple[ToolSpec, ...] = _specs()
 TOOL_NAMES: frozenset[str] = frozenset(spec.name for spec in TOOL_SPECS)
+CONFIRMABLE_TOOLS: tuple[str, ...] = tuple(spec.name for spec in TOOL_SPECS if spec.confirmable)
 
 
 def default_enabled_tools() -> list[str]:
@@ -92,6 +105,7 @@ def _audited(tool: Tool, audit: AuditLog) -> Tool:
                 user=REQUEST_USER.get(),
                 error=facts.get("error"),
                 detail=facts.get("detail"),
+                target=facts.get("target"),
             )
         except Exception:
             _LOGGER.exception("Audit-Eintrag für %s konnte nicht geschrieben werden", tool.name)  # Aufruf läuft weiter

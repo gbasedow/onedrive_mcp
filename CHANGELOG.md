@@ -10,6 +10,23 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
 - `hacs.json`, `.gitignore`, `LICENSE` (MIT)
 
+## [0.3.0] - 2026-12-01
+
+M4: ändernde Tools mit Bestätigungscode.
+
+### Hinzugefügt
+- `onedrive_create_folder`, `onedrive_upload`, `onedrive_move`, `onedrive_rename` (Stufe „Ändern", standardmäßig aus).
+- Zwei Schritte mit Bestätigungscode (Vorschau, dann Ausführung); Code an genaue Argumente gebunden, einmalig,
+  Gültigkeit einstellbar (D27).
+- Upload als Text oder Base64, bis 4 MB einfach, darüber in Teilstücken; Grenze 10 MB, einstellbar bis 50 MB (D23);
+  Ersetzen nur mit `overwrite=true` (D24); fehlende Zwischenordner optional (D25).
+- Konfigurationsdialog: Upload-Grenze, Zwischenordner, Gültigkeit des Codes, Tools ohne Bestätigungscode.
+- Audit-Log: Ziel bei Verschieben/Umbenennen (`target`), Vorschau und Bestätigungsart.
+
+### Geändert
+- Zeitlimit je Tool-Aufruf 300 s (große Uploads).
+- Der Endpunkt nimmt vom erlaubten Benutzer Anfragen bis zur Base64-Größe der Upload-Grenze an.
+
 ## [0.2.2] - 2026-12-01
 
 Korrekturen nach dem Test mit einem echten OneDrive (Testkonto).

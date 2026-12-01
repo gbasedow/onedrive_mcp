@@ -145,3 +145,39 @@ bei mehreren oder keinem bleibt es bei „nicht gefunden". Nur bei 404, nie bei 
 `lookup: matched_in_parent_folder`, Audit-Log `detail: path_fallback`. Anlass: eine in der Liste sichtbare Datei
 (alte Element-ID `…!102`) war über den Pfad nicht auffindbar; Ursache (Sonderzeichen im Namen oder Microsoft-
 Eigenheit) war von außen nicht zu unterscheiden, der Rückfall deckt beides ab.
+
+## D23 – `onedrive_upload`: Inhalt, Grenze, Verfahren (M4)
+Inhalt als `text` (UTF-8) oder `base64` (Binärdaten), genau eins von beiden. Grenze Standard 10 MB, Options-Flow
+1–50 MB (`max_upload_mb`). Bis 4 MB einfacher Upload (`PUT …:/content`), darüber Upload-Session in Teilstücken zu
+3,125 MiB (Vielfaches von 320 KiB); die Teilstücke gehen ohne Authorization-Header an die von Graph signierte
+Adresse (nur HTTPS, keine IP-Adressen), bei Fehlern wird die Session verworfen. Fehler der Upload-Adresse lösen keinen
+Reauth aus. Die HA-Anfragegrenze (16 MiB) wird nur für den erlaubten Benutzer und erst nach der Anmeldung auf
+Base64-Größe der Upload-Grenze plus 1 MiB angehoben (wie gmx_mail_mcp D65). Zeitlimit je Tool-Aufruf 300 s.
+
+## D24 – Vorhandene Datei beim Upload (M4)
+Standard: Fehler „existiert bereits". Nur mit `overwrite=true` wird ersetzt; die Vorschau nennt die ersetzte Datei,
+die alte Fassung bleibt im OneDrive-Versionsverlauf. Graph setzt das mit `conflictBehavior` `fail`/`replace` durch,
+auch wenn die Datei zwischen Prüfung und Upload entsteht. Ein Ordner am Zielpfad wird nie ersetzt.
+
+## D25 – Fehlende Zwischenordner (M4)
+`onedrive_create_folder` und `onedrive_upload` legen fehlende übergeordnete Ordner an, die Vorschau listet jeden
+einzeln. Option `create_missing_folders` (Standard an); aus: Der übergeordnete Ordner muss existieren (beim Anlegen
+darf nur die letzte Ebene fehlen). Liegt unterwegs eine Datei, gibt es einen Fehler.
+
+## D26 – Verschieben und Umbenennen (M4)
+`onedrive_move(path, destination)`: Ziel ist ein vorhandener Ordner (`/` = Wurzel), der Name bleibt; nicht in sich
+selbst oder einen Unterordner, nicht in den bisherigen Ordner, kein Ziel mit gleichem Namen. `onedrive_rename(path,
+new_name)`: nur der Name (kein `/`, gleiche Regeln wie Pfadsegmente, höchstens 255 Zeichen); eine Änderung nur der
+Groß-/Kleinschreibung ist erlaubt (gleiche Element-ID). Beide adressieren das Element nach der Suche über seine ID
+(`PATCH /me/drive/items/{id}`); die Suche nutzt den Rückfall aus D22. Das Audit-Log nennt Quelle (`path`) und Ziel
+(`target`).
+
+## D27 – Bestätigungscode für ändernde Tools (M4)
+Alle ORGANIZE-Tools laufen in zwei Schritten: ohne `confirm_token` Vorschau plus Code, mit Code Ausführung. Code aus
+gmx_mail_mcp (`confirm.py`): HMAC-SHA256 mit Schlüssel nur im Speicher, gebunden an Tool und genaue Argumente (beim
+Upload an SHA-256 und Größe des Inhalts), einmalig, gültig 5 Minuten (Options-Flow 1–30, `confirm_ttl_minutes`),
+verfällt bei Neustart/Neuladen. Der Plan wird bei beiden Aufrufen neu aus dem aktuellen Zustand erstellt; hat sich
+etwas geändert, gibt es einen Fehler statt einer anderen Aktion. Ausnahmen je Tool über `tools_without_confirmation`
+(nur bestätigungspflichtige Tools, Standard leer); dann führt der erste Aufruf aus. Audit-Log: `outcome: preview`,
+bei Ausführung `detail: confirmed_by_code` bzw. `confirmation_skipped`, ungültiger Code `error: confirm_token_invalid`.
+Der Code erzwingt einen Zwischenschritt; er beweist keine Zustimmung.

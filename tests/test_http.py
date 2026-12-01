@@ -314,3 +314,33 @@ async def test_401_points_to_ha_oauth_metadata(client: TestClient, entry: MockCo
     oauth = await (await client.get("/.well-known/oauth-authorization-server")).json()
     assert oauth["authorization_endpoint"] == f"{authorization_server}/auth/authorize"
     assert oauth["client_id_metadata_document_supported"] is True
+
+
+# --------------------------------------------------------------------------- Anfragegröße für Uploads (M4, D23)
+
+
+def test_max_request_bytes() -> None:
+    from custom_components.onedrive_mcp.http import HA_MAX_REQUEST_BYTES, max_request_bytes  # noqa: PLC0415
+
+    assert max_request_bytes(1) == HA_MAX_REQUEST_BYTES  # kleine Grenze: HAs Standard bleibt
+    assert max_request_bytes(10) == HA_MAX_REQUEST_BYTES  # 10 MB als Base64 + 1 MB < 16 MiB
+    assert max_request_bytes(15) == -(-15 * 1024 * 1024 // 3) * 4 + 1024 * 1024
+    assert max_request_bytes(500) == max_request_bytes(50)  # gedeckelt
+    assert max_request_bytes("kaputt") == max_request_bytes(10)
+
+
+async def test_large_request_only_with_matching_upload_limit(
+    hass: HomeAssistant, client: TestClient, add_entry: AddEntry, mcp_user: MockUser, make_token: MakeToken
+) -> None:
+    """Über 16 MiB nur, wenn die Upload-Grenze es erlaubt; sonst lehnt HA die Anfrage ab (413)."""
+    padding = "x" * (17 * 1024 * 1024)
+    body = rpc("ping", {"padding": padding})
+    token = await make_token(mcp_user)
+
+    small = await add_entry(mcp_user, options={"max_upload_mb": 10})
+    resp = await client.post(endpoint_path(small.entry_id), json=body, headers=bearer(token))
+    assert resp.status == 413
+
+    hass.config_entries.async_update_entry(small, options={"max_upload_mb": 15})
+    resp = await client.post(endpoint_path(small.entry_id), json=body, headers=bearer(token))
+    assert resp.status == 200

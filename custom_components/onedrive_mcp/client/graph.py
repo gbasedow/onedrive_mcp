@@ -42,6 +42,7 @@ from ..const import (
     GRAPH_MAX_ATTEMPTS,
     GRAPH_MAX_RETRY_AFTER_S,
     GRAPH_TIMEOUT_S,
+    UPLOAD_CHUNK_TIMEOUT_S,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,6 +53,14 @@ MAX_PATH_CHARS: Final = 400
 FORBIDDEN_PATH_CHARS: Final = frozenset('"*:<>?\\|')
 _RETRYABLE: Final = frozenset({HTTPStatus.TOO_MANY_REQUESTS, HTTPStatus.SERVICE_UNAVAILABLE})
 _REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
+# Feste Meldungen je HTTP-Status (Code fürs Audit-Log, Text für Claude); Texte aus Graph werden nie weitergegeben.
+_ERRORS: Final[dict[int, tuple[str, str]]] = {
+    HTTPStatus.NOT_FOUND: ("not_found", "Not found in OneDrive"),
+    HTTPStatus.FORBIDDEN: ("forbidden", "OneDrive denied access to this item"),
+    HTTPStatus.CONFLICT: ("conflict", "An item with this name already exists in the target folder"),
+    HTTPStatus.INSUFFICIENT_STORAGE: ("insufficient_storage", "OneDrive has not enough free space"),
+    HTTPStatus.REQUEST_ENTITY_TOO_LARGE: ("too_large", "OneDrive rejected the file as too large"),
+}
 
 type Sleep = Callable[[float], Awaitable[None]]
 
@@ -119,6 +128,21 @@ def content_url(path: str) -> URL:
 
 # Element-IDs persönlicher Laufwerke, z. B. ``ED948E2F00891E58!102`` oder ``ED948E2F00891E58!s4441a…``.
 _ITEM_ID_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9!._-]{0,199}")
+
+
+def content_upload_url(path: str) -> URL:
+    """URL für den einfachen Upload an ``path`` (``…:/content``)."""
+    return content_url(path)
+
+
+def upload_session_url(path: str) -> URL:
+    """URL zum Anlegen einer Upload-Session für ``path``."""
+    return _url(f"{_item_address(path)}/createUploadSession")
+
+
+def drive_root_url() -> URL:
+    """URL der Laufwerkswurzel."""
+    return _url("/me/drive/root")
 
 
 def item_by_id_url(item_id: str) -> URL | None:
@@ -192,7 +216,7 @@ class _Answer:
 
 
 class GraphClient:
-    """GET-Zugriffe auf Graph: JSON-Antworten und Dateiinhalte."""
+    """Zugriffe auf Graph: JSON lesen und schreiben, Dateiinhalte laden und hochladen."""
 
     def __init__(
         self,
@@ -208,10 +232,81 @@ class GraphClient:
 
     async def get_json(self, url: URL, params: Mapping[str, str] | None = None) -> dict[str, Any]:
         """GET mit Token-Erneuerung, Drosselungs-Wiederholung und Fehlerabbildung."""
-        answer = await self._execute(url, params, max_bytes=None)
+        answer = await self._execute("GET", url, params, max_bytes=None)
         if not isinstance(answer.body, dict):
             raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=answer.status)
         return answer.body
+
+    async def send_json(self, method: str, url: URL, body: Mapping[str, Any], params: Mapping[str, str] | None = None) -> dict[str, Any]:
+        """POST/PATCH mit JSON-Body (M4); Antwort als dict (leer bei 204)."""
+        answer = await self._execute(method, url, params, json_body=dict(body))
+        if answer.status == HTTPStatus.NO_CONTENT:
+            return {}
+        if not isinstance(answer.body, dict):
+            raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=answer.status)
+        return answer.body
+
+    async def put_content(self, url: URL, data: bytes, params: Mapping[str, str] | None = None) -> dict[str, Any]:
+        """Einfacher Upload (bis 4 MB, D23): Bytes per PUT an ``…/content``; Antwort: das DriveItem."""
+        answer = await self._execute("PUT", url, params, data=data, headers={"Content-Type": "application/octet-stream"})
+        if not isinstance(answer.body, dict):
+            raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=answer.status)
+        return answer.body
+
+    async def upload_large(self, session_url: URL, data: bytes, *, replace: bool, chunk_size: int) -> dict[str, Any]:
+        """Upload über eine Upload-Session (über 4 MB, D23); Antwort: das DriveItem.
+
+        Die Session-URL von Graph ist vorab signiert: Die Teilstücke gehen ohne Authorization-Header dorthin (wie von
+        Microsoft vorgeschrieben), nur über HTTPS und nicht an IP-Adressen. Scheitert ein Teilstück, wird die Session
+        verworfen.
+        """
+        created = await self.send_json(
+            "POST", session_url, {"item": {"@microsoft.graph.conflictBehavior": "replace" if replace else "fail"}}
+        )
+        upload_url = created.get("uploadUrl")
+        try:
+            target = URL(upload_url) if isinstance(upload_url, str) else None
+        except ValueError:
+            target = None
+        if target is None or not is_safe_download_url(target):
+            _LOGGER.warning("Upload-Adresse von Microsoft Graph abgelehnt (kein HTTPS oder unzulässiger Host)")
+            raise GraphError("invalid_response", "Microsoft Graph returned an invalid upload link")
+        http = async_get_clientsession(self._session.hass)
+        total = len(data)
+        try:
+            for start in range(0, total, chunk_size):
+                chunk = data[start : start + chunk_size]
+                end = start + len(chunk) - 1
+                headers = {"Content-Range": f"bytes {start}-{end}/{total}", "Content-Length": str(len(chunk))}
+                async with http.put(target, data=chunk, headers=headers, timeout=ClientTimeout(total=UPLOAD_CHUNK_TIMEOUT_S)) as resp:
+                    body = await _json_or_none(resp)
+                    if resp.status == HTTPStatus.ACCEPTED and end < total - 1:
+                        continue
+                    if resp.status in (HTTPStatus.OK, HTTPStatus.CREATED) and isinstance(body, dict):
+                        return body
+                    # Vorab signierte Adresse ohne Token: kein Reauth, nur feste Meldung.
+                    _LOGGER.warning("Upload-Session antwortete mit HTTP %s (%s)", resp.status, _graph_error_code(body) or "ohne Fehlercode")
+                    known = _ERRORS.get(
+                        resp.status, ("server_error" if resp.status >= 500 else "bad_request", "OneDrive rejected the upload")
+                    )
+                    raise GraphError(known[0], known[1], status=resp.status)
+        except (ClientError, TimeoutError) as err:
+            _LOGGER.warning("Upload-Session nicht erreichbar: %s", type(err).__name__)
+            await self._cancel_upload(target)
+            raise GraphError("connection", "Could not upload the file to OneDrive") from err
+        except GraphError:
+            await self._cancel_upload(target)
+            raise
+        await self._cancel_upload(target)
+        raise GraphError("invalid_response", "Microsoft Graph did not confirm the upload")
+
+    async def _cancel_upload(self, target: URL) -> None:
+        """Upload-Session verwerfen (best effort; sie verfällt sonst von selbst)."""
+        try:
+            async with async_get_clientsession(self._session.hass).delete(target, timeout=ClientTimeout(total=GRAPH_TIMEOUT_S)):
+                pass
+        except ClientError, TimeoutError:
+            _LOGGER.debug("Upload-Session konnte nicht verworfen werden")
 
     async def get_content(self, url: URL, max_bytes: int) -> bytes:
         """Dateiinhalt laden, höchstens ``max_bytes`` (sonst ``GraphError("too_large")``).
@@ -220,15 +315,29 @@ class GraphClient:
         ohne Authorization-Header abgerufen – das Graph-Token verlässt Graph also nie –, nur über HTTPS und nicht an
         IP-Adressen oder ``localhost``.
         """
-        answer = await self._execute(url, None, max_bytes=max_bytes)
+        answer = await self._execute("GET", url, None, max_bytes=max_bytes)
         if answer.data is not None:
             return answer.data
         if answer.location is None:
             raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=answer.status)
         return await self._download(answer.location, max_bytes)
 
-    async def _execute(self, url: URL, params: Mapping[str, str] | None, *, max_bytes: int | None) -> _Answer:
-        """Gemeinsame Schleife: Token erneuern bei 401 (einmal), Drosselung abwarten (D16), Fehler abbilden."""
+    async def _execute(
+        self,
+        method: str,
+        url: URL,
+        params: Mapping[str, str] | None,
+        *,
+        max_bytes: int | None = None,
+        json_body: dict[str, Any] | None = None,
+        data: bytes | None = None,
+        headers: Mapping[str, str] | None = None,
+    ) -> _Answer:
+        """Gemeinsame Schleife: Token erneuern bei 401 (einmal), Drosselung abwarten (D16), Fehler abbilden.
+
+        Wiederholt werden nur Antworten, bei denen Graph die Anfrage nicht ausgeführt hat (401, 429, 503) – also auch
+        bei Schreibanfragen ohne Gefahr doppelter Ausführung.
+        """
         if not is_graph_url(url):
             # Schützt das Token: nichts außer Graph wird angefragt (z. B. manipulierter nextLink).
             raise GraphError("invalid_response", "Microsoft Graph returned a link to an unexpected host")
@@ -236,8 +345,8 @@ class GraphClient:
         attempt = 0
         while True:
             attempt += 1
-            answer = await self._request(url, params, max_bytes=max_bytes)
-            if answer.status == HTTPStatus.OK or (max_bytes is not None and answer.location is not None):
+            answer = await self._request(method, url, params, max_bytes=max_bytes, json_body=json_body, data=data, headers=headers)
+            if HTTPStatus.OK <= answer.status < HTTPStatus.MULTIPLE_CHOICES or (max_bytes is not None and answer.location is not None):
                 return answer
             if answer.status == HTTPStatus.UNAUTHORIZED and not token_refreshed:
                 # Token vielleicht widerrufen, obwohl nicht abgelaufen: einmal erneuern und wiederholen.
@@ -260,7 +369,17 @@ class GraphClient:
                 continue
             raise self._error_for(answer.status, answer.body, url)
 
-    async def _request(self, url: URL, params: Mapping[str, str] | None, *, max_bytes: int | None) -> _Answer:
+    async def _request(
+        self,
+        method: str,
+        url: URL,
+        params: Mapping[str, str] | None,
+        *,
+        max_bytes: int | None,
+        json_body: dict[str, Any] | None,
+        data: bytes | None,
+        headers: Mapping[str, str] | None,
+    ) -> _Answer:
         """Eine Anfrage. Mit ``max_bytes`` (Inhalt): keine automatische Weiterleitung, Body begrenzt gelesen."""
         try:
             await self._session.async_ensure_token_valid()
@@ -271,13 +390,21 @@ class GraphClient:
             _LOGGER.warning("Token-Erneuerung für Microsoft Graph gescheitert: %s", type(err).__name__)
             raise GraphError("connection", "Could not reach Microsoft to renew the access token") from err
         try:
+            extra: dict[str, Any] = {}
+            if json_body is not None:
+                extra["json"] = json_body
+            if data is not None:
+                extra["data"] = data
+            if headers:
+                extra["headers"] = dict(headers)
             response = await self._session.async_request(
-                "GET",
+                method,
                 str(url),
                 params=dict(params) if params else None,
-                timeout=ClientTimeout(total=GRAPH_TIMEOUT_S),
+                timeout=ClientTimeout(total=UPLOAD_CHUNK_TIMEOUT_S if data is not None else GRAPH_TIMEOUT_S),
                 # Beim Inhalt die Weiterleitung selbst behandeln, damit das Token nicht mitgeschickt wird.
                 allow_redirects=max_bytes is None,
+                **extra,
             )
             async with response:
                 answer = _Answer(status=response.status, retry_after=parse_retry_after(response.headers.get("Retry-After")))
@@ -328,10 +455,8 @@ class GraphClient:
         if status == HTTPStatus.UNAUTHORIZED:
             self._on_auth_failed()
             return GraphError("unauthorized", "OneDrive access was revoked or has expired; sign in again in Home Assistant", status=status)
-        if status == HTTPStatus.NOT_FOUND:
-            return GraphError("not_found", "Not found in OneDrive", status=status)
-        if status == HTTPStatus.FORBIDDEN:
-            return GraphError("forbidden", "OneDrive denied access to this item", status=status)
+        if (known := _ERRORS.get(status)) is not None:
+            return GraphError(known[0], known[1], status=status)
         if status >= HTTPStatus.INTERNAL_SERVER_ERROR:
             return GraphError("server_error", f"OneDrive is temporarily unavailable (HTTP {status})", status=status)
         return GraphError("bad_request", f"OneDrive rejected the request (HTTP {status})", status=status)

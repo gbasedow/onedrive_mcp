@@ -1,4 +1,4 @@
-"""OneDrive MCP: MCP-Server für ein persönliches Microsoft OneDrive, betrieben in Home Assistant (Stand M3).
+"""OneDrive MCP: MCP-Server für ein persönliches Microsoft OneDrive, betrieben in Home Assistant (Stand M4).
 
 Ein Config-Entry je OneDrive mit eigenem Endpunkt ``/api/onedrive_mcp/<entry_id>/mcp``. Home Assistant prüft das
 Access-Token; die View lässt nur den für den Entry gewählten Benutzer zu (D3, D13). Graph-Zugriffe laufen über die
@@ -18,6 +18,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .client.graph import GraphClient
+from .confirm import ConfirmTokens, confirm_ttl_minutes
 from .const import CONF_ALLOWED_USER, DOMAIN
 from .http import McpView
 from .mcp.protocol import McpServer
@@ -52,7 +53,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) 
 
     graph = GraphClient(session, on_auth_failed=_auth_failed)
     audit = await async_load_audit(hass, entry.entry_id, lambda: entry.options)
-    tools = build_tools(ToolContext(graph=graph, audit=audit.audit, options=lambda: entry.options, executor=hass.async_add_executor_job))
+    tools = build_tools(
+        ToolContext(
+            graph=graph,
+            audit=audit.audit,
+            options=lambda: entry.options,
+            executor=hass.async_add_executor_job,
+            # Gültigkeit je ausgestelltem Code aus den Optionen (D27); Schlüssel nur im Speicher dieses Entries.
+            tokens=ConfirmTokens(ttl=lambda: confirm_ttl_minutes(entry.options) * 60),
+        )
+    )
     integration = await async_get_integration(hass, DOMAIN)
     server = McpServer(
         name=DOMAIN,

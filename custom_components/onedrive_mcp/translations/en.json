@@ -55,7 +55,8 @@
     "error": {
       "invalid_user": "Please select an active Home Assistant user.",
       "invalid_tools": "Unknown tool selected.",
-      "out_of_range": "Value out of the allowed range."
+      "out_of_range": "Value out of the allowed range.",
+      "invalid_value": "Invalid value."
     },
     "step": {
       "init": {
@@ -64,14 +65,22 @@
           "enabled_tools": "Enabled tools",
           "audit_retention_days": "Keep audit log (days)",
           "max_text_mb": "Maximum size of text files",
-          "max_file_mb": "Maximum size of images and PDFs"
+          "max_file_mb": "Maximum size of images and PDFs",
+          "max_upload_mb": "Maximum upload size",
+          "create_missing_folders": "Create missing parent folders",
+          "confirm_ttl_minutes": "Confirmation code valid for",
+          "tools_without_confirmation": "Tools without confirmation code"
         },
         "data_description": {
           "allowed_user": "Only this user's access tokens may use the endpoint. A change applies at once and is recorded in the audit log.",
           "enabled_tools": "Only enabled tools are visible to Claude and can be called. Default: read-only tools.",
           "audit_retention_days": "1 to 365 days.",
           "max_text_mb": "Larger text files are returned as metadata and web link only (1 to 50 MB).",
-          "max_file_mb": "Larger images and PDFs are returned as metadata and web link only (1 to 50 MB)."
+          "max_file_mb": "Larger images and PDFs are returned as metadata and web link only (1 to 50 MB).",
+          "max_upload_mb": "Largest file Claude may upload (1 to 50 MB).",
+          "create_missing_folders": "When creating a folder or uploading a file, create missing parent folders. The preview lists every new folder.",
+          "confirm_ttl_minutes": "Minutes from the preview until the code expires (1 to 30). Codes also expire when Home Assistant restarts.",
+          "tools_without_confirmation": "These tools run at the first call, without preview and confirmation code. Risk: a single misguided instruction changes your OneDrive at once."
         },
         "description": "**Connection URL:** `{url}`\n\n**claude.ai:** Add a custom connector with this URL and sign in as the allowed Home Assistant user.\n\n**Claude Code:** As the allowed user, create a long-lived access token (Profile > Security), then run:\n\n`{claude_code}`\n\nAll settings take effect immediately.",
         "title": "MCP access and tools"

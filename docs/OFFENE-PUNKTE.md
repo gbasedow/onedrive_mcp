@@ -28,7 +28,8 @@ gmx_mail_mcp. Feinschliff in Claude Code beim Bau der Tool-Registry.
 **Vorschlag:** Analog gmx_mail_mcp: alle Tools verlangen per Default einen
 Bestätigungscode bei destruktiven Aktionen (Löschen, Überschreiben); Ausnahmen legt
 der Nutzer selbst über die Option fest.
-**Status:** offen (Default so übernehmen, bis der Nutzer widerspricht).
+**Status:** umgesetzt in M4 (D27): Voreinstellung leer – alle ändernden Tools verlangen den Code; Ausnahmen je Tool
+im Konfigurationsdialog.
 
 ## 4. Umgang mit sehr großen Dateien
 **Frage:** Microsoft Graph verlangt für Uploads > 4 MB ein Upload-Session-
@@ -38,7 +39,8 @@ wie werden sehr große Downloads (Streaming vs. komplett laden) behandelt?
 Limit `DEFAULT_MAX_FILE_MB` (siehe `const.py`) für Inline-Rückgabe an das LLM,
 größere Dateien nur als Referenz/Link, kein Laden in den Kontext.
 **Status:** Downloads entschieden und umgesetzt (D18): Text 1 MB, Bilder/PDF 10 MB, einstellbar bis 50 MB; darüber
-nur Metadaten und Weblink. Uploads (Upload-Session ab 4 MB) bleiben offen bis M4.
+nur Metadaten und Weblink. Uploads entschieden und umgesetzt in M4 (D23): einfacher Upload bis 4 MB, darüber
+Upload-Session in Teilstücken; Grenze 10 MB, einstellbar bis 50 MB.
 
 ## 5. Mehrere OneDrive-Konten?
 **Frage:** Soll die Integration mehrere Microsoft-Konten/Config-Entries

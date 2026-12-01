@@ -11,8 +11,8 @@ Code, Logs oder dieses Repo (CLAUDE.md §3). Auch die Antwort von Graph wird nic
 Reauth: Läuft der Refresh-Token ab oder wird der Zugriff widerrufen, startet HA den Reauth-Flow; er muss mit
 demselben OneDrive abgeschlossen werden (``wrong_account`` sonst); der erlaubte Benutzer bleibt erhalten.
 
-Options-Dialog (M3, D17): Tool-Schalter, Audit-Aufbewahrung, Größenlimits, erlaubter Benutzer, Verbindungsdaten.
-Ausnahmen vom Bestätigungscode folgen in M4.
+Options-Dialog (M3/M4, D17, D23–D27): Tool-Schalter, Audit-Aufbewahrung, Größenlimits, erlaubter Benutzer,
+Upload-Grenze, Zwischenordner, Bestätigungscode (Gültigkeit, Ausnahmen je Tool), Verbindungsdaten.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.config_entry_oauth2_flow import AbstractOAuth2FlowHandler
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -44,13 +45,22 @@ from .const import (
     AUDIT_RETENTION_MIN_DAYS,
     CONF_ALLOWED_USER,
     CONF_AUDIT_RETENTION_DAYS,
+    CONF_CONFIRM_TTL_MIN,
+    CONF_CREATE_MISSING_FOLDERS,
     CONF_ENABLED_TOOLS,
     CONF_KNOWN_TOOLS,
     CONF_MAX_FILE_MB,
     CONF_MAX_TEXT_MB,
+    CONF_MAX_UPLOAD_MB,
+    CONF_TOOLS_WITHOUT_CONFIRMATION,
+    CONFIRM_TTL_MAX_MIN,
+    CONFIRM_TTL_MIN_MIN,
     DEFAULT_AUDIT_RETENTION_DAYS,
+    DEFAULT_CONFIRM_TTL_MIN,
+    DEFAULT_CREATE_MISSING_FOLDERS,
     DEFAULT_MAX_FILE_MB,
     DEFAULT_MAX_TEXT_MB,
+    DEFAULT_MAX_UPLOAD_MB,
     DEFAULT_TITLE,
     DOMAIN,
     GRAPH_BASE_URL,
@@ -59,7 +69,7 @@ from .const import (
     MIN_LIMIT_MB,
     OAUTH2_SCOPES,
 )
-from .mcp.registry import TOOL_NAMES, TOOL_SPECS, enabled_tool_names
+from .mcp.registry import CONFIRMABLE_TOOLS, TOOL_NAMES, TOOL_SPECS, enabled_tool_names
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -208,6 +218,8 @@ def _int_in_range(value: Any, minimum: int, maximum: int) -> int | None:
 
 def _options_schema(users: list[tuple[str, str]]) -> probatio.Schema:
     tool_options = [SelectOptionDict(value=spec.name, label=f"{spec.name} ({spec.level.value})") for spec in TOOL_SPECS]
+    # Nur Tools mit Vorschau + Code können von der Bestätigung ausgenommen werden (D8).
+    confirm_options = [SelectOptionDict(value=name, label=name) for name in CONFIRMABLE_TOOLS]
 
     def _number(minimum: int, maximum: int, unit: str) -> NumberSelector:
         return NumberSelector(NumberSelectorConfig(min=minimum, max=maximum, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement=unit))
@@ -221,12 +233,20 @@ def _options_schema(users: list[tuple[str, str]]) -> probatio.Schema:
             probatio.Required(CONF_AUDIT_RETENTION_DAYS): _number(AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS, "d"),
             probatio.Required(CONF_MAX_TEXT_MB): _number(MIN_LIMIT_MB, MAX_FILE_MB, "MB"),
             probatio.Required(CONF_MAX_FILE_MB): _number(MIN_LIMIT_MB, MAX_FILE_MB, "MB"),
+            # M4 (D23–D27)
+            probatio.Required(CONF_MAX_UPLOAD_MB): _number(MIN_LIMIT_MB, MAX_FILE_MB, "MB"),
+            probatio.Required(CONF_CREATE_MISSING_FOLDERS): BooleanSelector(),
+            probatio.Required(CONF_CONFIRM_TTL_MIN): _number(CONFIRM_TTL_MIN_MIN, CONFIRM_TTL_MAX_MIN, "min"),
+            probatio.Optional(CONF_TOOLS_WITHOUT_CONFIRMATION): SelectSelector(
+                SelectSelectorConfig(options=confirm_options, multiple=True, mode=SelectSelectorMode.LIST)
+            ),
         }
     )
 
 
 class OneDriveMcpOptionsFlow(OptionsFlow):
-    """Konfigurationsdialog (D17, D20, D21): Tool-Schalter, Aufbewahrung, Größenlimits, erlaubter Benutzer.
+    """Konfigurationsdialog (D17, D20, D21, D23–D27): Tool-Schalter, Aufbewahrung, Größenlimits, erlaubter Benutzer,
+    Upload-Grenze, Zwischenordner, Gültigkeit und Ausnahmen des Bestätigungscodes.
 
     Zeigt außerdem Verbindungs-URL und Claude-Code-Befehl. Alle Einstellungen wirken ohne Neuladen: Tools, Limits und
     Aufbewahrung werden je Aufruf gelesen, der erlaubte Benutzer je Anfrage aus den Entry-Daten.
@@ -249,6 +269,10 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             CONF_AUDIT_RETENTION_DAYS: entry.options.get(CONF_AUDIT_RETENTION_DAYS, DEFAULT_AUDIT_RETENTION_DAYS),
             CONF_MAX_TEXT_MB: entry.options.get(CONF_MAX_TEXT_MB, DEFAULT_MAX_TEXT_MB),
             CONF_MAX_FILE_MB: entry.options.get(CONF_MAX_FILE_MB, DEFAULT_MAX_FILE_MB),
+            CONF_MAX_UPLOAD_MB: entry.options.get(CONF_MAX_UPLOAD_MB, DEFAULT_MAX_UPLOAD_MB),
+            CONF_CREATE_MISSING_FOLDERS: entry.options.get(CONF_CREATE_MISSING_FOLDERS, DEFAULT_CREATE_MISSING_FOLDERS),
+            CONF_CONFIRM_TTL_MIN: entry.options.get(CONF_CONFIRM_TTL_MIN, DEFAULT_CONFIRM_TTL_MIN),
+            CONF_TOOLS_WITHOUT_CONFIRMATION: list(entry.options.get(CONF_TOOLS_WITHOUT_CONFIRMATION, [])),
         }
         url = connection_url(self.hass, entry.entry_id)
         return self.async_show_form(
@@ -272,17 +296,27 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             (CONF_AUDIT_RETENTION_DAYS, AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_MAX_DAYS),
             (CONF_MAX_TEXT_MB, MIN_LIMIT_MB, MAX_FILE_MB),
             (CONF_MAX_FILE_MB, MIN_LIMIT_MB, MAX_FILE_MB),
+            (CONF_MAX_UPLOAD_MB, MIN_LIMIT_MB, MAX_FILE_MB),
+            (CONF_CONFIRM_TTL_MIN, CONFIRM_TTL_MIN_MIN, CONFIRM_TTL_MAX_MIN),
         ):
             if (number := _int_in_range(user_input.get(key), minimum, maximum)) is None:
                 errors[key] = "out_of_range"
             else:
                 numbers[key] = number
+        skipped = user_input.get(CONF_TOOLS_WITHOUT_CONFIRMATION) or []
+        if not isinstance(skipped, list) or not set(skipped) <= set(CONFIRMABLE_TOOLS):
+            errors[CONF_TOOLS_WITHOUT_CONFIRMATION] = "invalid_tools"
+        create_missing = user_input.get(CONF_CREATE_MISSING_FOLDERS)
+        if not isinstance(create_missing, bool):
+            errors[CONF_CREATE_MISSING_FOLDERS] = "invalid_value"
         if errors:
             return {}, errors
         options = {
             # Katalogreihenfolge; ab jetzt explizit gespeichert (D10).
             CONF_ENABLED_TOOLS: [spec.name for spec in TOOL_SPECS if spec.name in set(chosen)],
             CONF_KNOWN_TOOLS: [spec.name for spec in TOOL_SPECS],
+            CONF_TOOLS_WITHOUT_CONFIRMATION: [name for name in CONFIRMABLE_TOOLS if name in set(skipped)],
+            CONF_CREATE_MISSING_FOLDERS: create_missing,
             **numbers,
         }
         return options, {}

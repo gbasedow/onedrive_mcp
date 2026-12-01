@@ -13,7 +13,16 @@ from typing import Any, Final
 from yarl import URL
 
 from ...audit import clean_text
-from ...client.graph import GraphClient, GraphError, InvalidPathError, children_url, normalize_path
+from ...client.graph import (
+    GraphClient,
+    GraphError,
+    InvalidPathError,
+    children_url,
+    drive_root_url,
+    item_by_id_url,
+    item_url,
+    normalize_path,
+)
 from ...const import LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT, LIST_PAGE_SIZE
 from ..protocol import ToolResult
 
@@ -142,6 +151,27 @@ async def find_child_id(graph: GraphClient, path: str) -> str | None:
         if len(matches) > 1:
             return None  # mehrdeutig: lieber "nicht gefunden" als die falsche Datei
     return None
+
+
+async def lookup_item(graph: GraphClient, path: str, select: str) -> tuple[dict[str, Any], bool]:
+    """Metadaten eines Elements über den Pfad; bei 404 Rückfall über den übergeordneten Ordner (D22).
+
+    Gibt (Metadaten, Rückfall benutzt) zurück; wirft ``GraphError``, auch ``not_found``, wenn nichts eindeutig passt.
+    Die Wurzel ``/`` wird direkt abgefragt.
+    """
+    if path == "/":
+        return await graph.get_json(drive_root_url(), {"$select": select}), False
+    try:
+        return await graph.get_json(item_url(path), {"$select": select}), False
+    except GraphError as err:
+        if err.code != "not_found":
+            raise
+        not_found = err
+    item_id = await find_child_id(graph, path)
+    url = item_by_id_url(item_id) if item_id is not None else None
+    if url is None:
+        raise not_found
+    return await graph.get_json(url, {"$select": select}), True
 
 
 async def collect(
