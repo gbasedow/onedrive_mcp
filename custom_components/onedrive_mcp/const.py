@@ -1,7 +1,7 @@
 """Constants for the OneDrive MCP integration.
 
-Stand M3: OAuth2, erlaubter Benutzer, Graph-Client, MCP-Endpunkt, Lese-Tools, Audit-Log, Options-Flow.
-``CONF_TOOLS_WITHOUT_CONFIRMATION`` ist ein Entwurf für M4 (Bestätigungscode, D8, D17).
+Stand M4: OAuth2, erlaubter Benutzer, Graph-Client, MCP-Endpunkt, Lese- und Ordnungs-Tools mit Bestätigungscode,
+Audit-Log, Options-Flow.
 """
 
 from __future__ import annotations
@@ -24,6 +24,12 @@ OAUTH2_SCOPES: Final = ("Files.ReadWrite.All", "offline_access", "openid")
 GRAPH_TIMEOUT_S: Final = 30
 # Zeitlimit für das Herunterladen eines Dateiinhalts (bis zu 50 MB).
 DOWNLOAD_TIMEOUT_S: Final = 90
+# Zeitlimit je Upload-Anfrage bzw. Teilstück (M4).
+UPLOAD_CHUNK_TIMEOUT_S: Final = 90
+# Bis zu dieser Größe einfacher Upload, darüber Upload-Session (Microsoft: höchstens 4 MB für den einfachen Upload).
+SIMPLE_UPLOAD_MAX_BYTES: Final = 4 * 1024 * 1024
+# Teilstückgröße der Upload-Session: Microsoft verlangt ein Vielfaches von 320 KiB.
+UPLOAD_CHUNK_BYTES: Final = 10 * 320 * 1024
 # Drosselung durch Graph (HTTP 429/503 mit Retry-After, D16): höchstens so viele Versuche je Anfrage, und nur gewartet,
 # wenn Microsoft höchstens so lange Wartezeit verlangt; sonst sofort Fehler an Claude.
 GRAPH_MAX_ATTEMPTS: Final = 3
@@ -35,8 +41,9 @@ DEFAULT_TITLE: Final = "OneDrive MCP"
 
 # --------------------------------------------------------------------------- MCP-Endpunkt und Tools
 
-# Obergrenze für einen Tool-Aufruf; reicht für mehrere Graph-Seiten inklusive Wartezeiten bei Drosselung.
-TOOL_CALL_TIMEOUT_S: Final = 120.0
+# Obergrenze für einen Tool-Aufruf; reicht für mehrere Graph-Seiten inklusive Wartezeiten bei Drosselung und für
+# Uploads bis 50 MB in Teilstücken.
+TOOL_CALL_TIMEOUT_S: Final = 300.0
 # onedrive_list (D15)
 LIST_DEFAULT_LIMIT: Final = 100
 LIST_MAX_LIMIT: Final = 1000
@@ -61,9 +68,19 @@ CONF_ALLOWED_USER: Final = "allowed_user"
 CONF_ENABLED_TOOLS: Final = "enabled_tools"
 # Tool-Namen, mit denen die Schalter zuletzt gespeichert wurden (analog gmx_mail_mcp D31).
 CONF_KNOWN_TOOLS: Final = "known_tools"
-# Tools, die ohne Vorschau/Bestätigungscode laufen (analog gmx_mail_mcp D45); Vorgabe des Nutzers:
-# per Konfigurationsdialog einstellbar, Voreinstellung überall an (Code wird verlangt).
+# Tools, die ohne Vorschau/Bestätigungscode laufen (D8, D27); Voreinstellung leer (Code wird überall verlangt).
 CONF_TOOLS_WITHOUT_CONFIRMATION: Final = "tools_without_confirmation"
+# Gültigkeit eines Bestätigungscodes in Minuten (D27).
+CONF_CONFIRM_TTL_MIN: Final = "confirm_ttl_minutes"
+DEFAULT_CONFIRM_TTL_MIN: Final = 5
+CONFIRM_TTL_MIN_MIN: Final = 1
+CONFIRM_TTL_MAX_MIN: Final = 30
+# Fehlende Zwischenordner bei onedrive_create_folder/onedrive_upload anlegen (D25); Voreinstellung an.
+CONF_CREATE_MISSING_FOLDERS: Final = "create_missing_folders"
+DEFAULT_CREATE_MISSING_FOLDERS: Final = True
+# Größte Datei für onedrive_upload (D23): Standard 10 MB, einstellbar 1–50 MB.
+CONF_MAX_UPLOAD_MB: Final = "max_upload_mb"
+DEFAULT_MAX_UPLOAD_MB: Final = 10
 CONF_AUDIT_RETENTION_DAYS: Final = "audit_retention_days"
 
 AUDIT_RETENTION_MIN_DAYS: Final = 1

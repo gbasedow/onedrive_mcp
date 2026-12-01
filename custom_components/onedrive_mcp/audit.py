@@ -75,6 +75,7 @@ class AuditLog:
         error: Any = None,
         previous_user: str | None = None,
         detail: Any = None,
+        target: Any = None,
     ) -> dict[str, Any]:
         """Einen Eintrag speichern. Nur Werte passenden Typs werden übernommen."""
         entry: dict[str, Any] = {
@@ -92,6 +93,8 @@ class AuditLog:
             entry["previous_user"] = previous_user
         if isinstance(detail, str) and detail:
             entry["detail"] = clean_text(detail, MAX_ERROR_CHARS)
+        if isinstance(target, str) and target:
+            entry["target"] = clean_text(target, MAX_PATH_CHARS)  # Ziel bei Verschieben/Umbenennen (M4)
         self._entries.append(entry)
         self._prune()
         self.on_change()

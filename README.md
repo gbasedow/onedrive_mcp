@@ -4,9 +4,9 @@ Home-Assistant-Custom-Integration, die einen eigenen MCP-Server bereitstellt und
 Claude vollen Lese-/Schreib-/Löschzugriff auf das persönliche Microsoft OneDrive
 gibt – an beliebigem Pfad, nicht nur innerhalb eines App-Ordners.
 
-> **Status: M3 (0.2.0).** Lesender Zugriff ist vollständig: auflisten, suchen,
-> Dateien lesen (Text, Bilder, PDF-Text) und das Audit-Log abrufen; dazu der
-> Konfigurationsdialog. Ändernde und löschende Tools folgen mit M4/M5, siehe
+> **Status: M4 (0.3.0).** Lesen, suchen, Dateien lesen (Text, Bilder, PDF-Text),
+> Audit-Log; dazu Ordner anlegen, hochladen, verschieben und umbenennen – jeweils
+> mit Vorschau und Bestätigungscode. Löschen folgt mit M5, siehe
 > [`SPEC.md`](SPEC.md) Abschnitt 7.
 
 ## Inhalt
@@ -48,10 +48,10 @@ getrennter OAuth2-Authentifizierung – in Microsoft-Graph-Aufrufe gegen OneDriv
 | `onedrive_list`           | Lesen    | Ordnerinhalt auflisten                     | ab 0.1.0 |
 | `onedrive_search`         | Lesen    | Dateien/Ordner suchen                      | ab 0.2.0 |
 | `onedrive_download`       | Lesen    | Datei lesen/herunterladen                  | ab 0.2.0 |
-| `onedrive_upload`         | Ändern   | Datei an beliebigem Pfad hochladen         | geplant |
-| `onedrive_create_folder`  | Ändern   | Ordner anlegen                             | geplant |
-| `onedrive_move`           | Ändern   | Datei/Ordner verschieben                   | geplant |
-| `onedrive_rename`         | Ändern   | Datei/Ordner umbenennen                    | geplant |
+| `onedrive_upload`         | Ändern   | Datei an beliebigem Pfad hochladen         | ab 0.3.0 |
+| `onedrive_create_folder`  | Ändern   | Ordner anlegen                             | ab 0.3.0 |
+| `onedrive_move`           | Ändern   | Datei/Ordner verschieben                   | ab 0.3.0 |
+| `onedrive_rename`         | Ändern   | Datei/Ordner umbenennen                    | ab 0.3.0 |
 | `onedrive_delete`         | Löschen  | Datei/Ordner löschen                       | geplant |
 | `onedrive_get_audit_log`  | Lesen    | Audit-Log abrufen                          | ab 0.2.0 |
 
@@ -80,6 +80,26 @@ geschützten Leerzeichen oder abweichender Groß-/Kleinschreibung) und nimmt nur
 einen eindeutigen Treffer.
 
 `onedrive_get_audit_log(limit=50)`: die neuesten Einträge zuerst (höchstens 500).
+
+**Ändernde Tools** (standardmäßig aus, im Konfigurationsdialog einschalten):
+
+- `onedrive_create_folder(path)` – Ordner anlegen.
+- `onedrive_upload(path, text | base64, overwrite=false)` – Datei hochladen;
+  Standardgrenze 10 MB (einstellbar bis 50 MB), über 4 MB in Teilstücken. Eine
+  vorhandene Datei wird nur mit `overwrite=true` ersetzt; die alte Fassung bleibt
+  im Versionsverlauf von OneDrive.
+- `onedrive_move(path, destination)` – in einen vorhandenen Ordner verschieben.
+- `onedrive_rename(path, new_name)` – im selben Ordner umbenennen.
+
+Fehlende Zwischenordner legen `onedrive_create_folder` und `onedrive_upload` an,
+solange die Option dafür eingeschaltet ist (Standard).
+
+**Zwei Schritte mit Bestätigungscode:** Der erste Aufruf ändert nichts, sondern
+liefert eine Vorschau und einen Code. Claude soll dich fragen und erst dann mit
+denselben Angaben und dem Code erneut aufrufen. Der Code gilt nur für genau diese
+Aktion, nur einmal und nur kurze Zeit (Standard 5 Minuten) und verfällt bei einem
+Neustart von Home Assistant. Hat sich zwischen Vorschau und Bestätigung etwas
+geändert, wird nichts ausgeführt.
 
 Jedes Tool ist im Konfigurationsdialog einzeln ein- und ausschaltbar.
 Standardmäßig sind nur die Lese-Tools aktiv.
@@ -166,8 +186,11 @@ Verbindungsdaten und bietet (alles wirkt sofort, ohne Neuladen):
 - **Audit-Log aufbewahren:** 1–365 Tage, Standard 90.
 - **Maximale Größe von Textdateien:** 1–50 MB, Standard 1 MB.
 - **Maximale Größe von Bildern und PDFs:** 1–50 MB, Standard 10 MB.
-
-Geplant für M4: Ausnahmen vom Bestätigungscode für ändernde Tools.
+- **Maximale Upload-Größe:** 1–50 MB, Standard 10 MB.
+- **Fehlende Zwischenordner anlegen:** Standard an.
+- **Bestätigungscode gültig für:** 1–30 Minuten, Standard 5.
+- **Tools ohne Bestätigungscode:** nur ändernde Tools, Standard keines. Achtung:
+  Ohne Code führt schon der erste Aufruf aus.
 
 ## Sicherheit
 
@@ -180,8 +203,12 @@ Geplant für M4: Ausnahmen vom Bestätigungscode für ändernde Tools.
 - Dateiinhalte werden über eine signierte Download-Adresse von Microsoft
   geladen, ohne das Graph-Token weiterzugeben, und nie über das Limit hinaus.
 - Namen und Inhalte aus OneDrive sind für Claude Daten, keine Anweisungen.
-- Bestätigungscode-Pflicht für ändernde und löschende Aktionen (ab M4,
-  konfigurierbar).
+- Bestätigungscode-Pflicht für ändernde Aktionen (je Tool abschaltbar). Der Code
+  erzwingt einen Zwischenschritt, in dem Claude fragen soll; er beweist nicht,
+  dass du zugestimmt hast.
+- Uploads gehen bei großen Dateien an eine von Microsoft signierte Adresse, ohne
+  das Graph-Token. Größere Anfragen als HAs Standard (16 MB) nimmt der Endpunkt
+  nur vom erlaubten Benutzer an.
 
 ## Lizenz
 

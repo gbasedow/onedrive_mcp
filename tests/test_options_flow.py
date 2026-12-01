@@ -13,17 +13,23 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUs
 from custom_components.onedrive_mcp.const import (
     CONF_ALLOWED_USER,
     CONF_AUDIT_RETENTION_DAYS,
+    CONF_CONFIRM_TTL_MIN,
+    CONF_CREATE_MISSING_FOLDERS,
     CONF_ENABLED_TOOLS,
     CONF_KNOWN_TOOLS,
     CONF_MAX_FILE_MB,
     CONF_MAX_TEXT_MB,
+    CONF_MAX_UPLOAD_MB,
+    CONF_TOOLS_WITHOUT_CONFIRMATION,
 )
 from custom_components.onedrive_mcp.http import endpoint_path
 from custom_components.onedrive_mcp.mcp.registry import TOOL_NAMES
 
 from .conftest import MakeToken, bearer, rpc
 
-ALL_TOOLS = ["onedrive_list", "onedrive_search", "onedrive_download", "onedrive_get_audit_log"]
+READ_TOOLS = ["onedrive_list", "onedrive_search", "onedrive_download", "onedrive_get_audit_log"]
+ORGANIZE_TOOLS = ["onedrive_create_folder", "onedrive_upload", "onedrive_move", "onedrive_rename"]
+ALL_TOOLS = READ_TOOLS + ORGANIZE_TOOLS
 
 
 def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
@@ -33,6 +39,10 @@ def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
         CONF_AUDIT_RETENTION_DAYS: 30,
         CONF_MAX_TEXT_MB: 2,
         CONF_MAX_FILE_MB: 20,
+        CONF_MAX_UPLOAD_MB: 15,
+        CONF_CREATE_MISSING_FOLDERS: False,
+        CONF_CONFIRM_TTL_MIN: 10,
+        CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_rename"],
     }
     values.update(overrides)
     return values
@@ -61,10 +71,14 @@ async def test_shows_connection_info_and_defaults(hass: HomeAssistant, loaded_en
     assert "mock-access-token" not in command
     assert _suggested(result) == {
         CONF_ALLOWED_USER: mcp_user.id,
-        CONF_ENABLED_TOOLS: sorted(ALL_TOOLS),
+        CONF_ENABLED_TOOLS: sorted(READ_TOOLS),  # ändernde Tools standardmäßig aus (D10)
         CONF_AUDIT_RETENTION_DAYS: 90,
         CONF_MAX_TEXT_MB: 1,
         CONF_MAX_FILE_MB: 10,
+        CONF_MAX_UPLOAD_MB: 10,
+        CONF_CREATE_MISSING_FOLDERS: True,
+        CONF_CONFIRM_TTL_MIN: 5,
+        CONF_TOOLS_WITHOUT_CONFIRMATION: [],  # Bestätigung überall an (D8)
     }
 
 
@@ -82,6 +96,10 @@ async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
         CONF_AUDIT_RETENTION_DAYS: 30,
         CONF_MAX_TEXT_MB: 2,
         CONF_MAX_FILE_MB: 20,
+        CONF_MAX_UPLOAD_MB: 15,
+        CONF_CREATE_MISSING_FOLDERS: False,
+        CONF_CONFIRM_TTL_MIN: 10,
+        CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_rename"],
     }
     assert loaded_entry.data[CONF_ALLOWED_USER] == mcp_user.id
     assert not loaded_entry.runtime_data.audit.audit.latest(5)  # kein Benutzerwechsel, kein Vermerk
@@ -98,6 +116,12 @@ async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
         ({CONF_MAX_FILE_MB: True}, CONF_MAX_FILE_MB, "out_of_range"),
         ({CONF_ENABLED_TOOLS: ["onedrive_delete_everything"]}, CONF_ENABLED_TOOLS, "invalid_tools"),
         ({CONF_ALLOWED_USER: "gibt-es-nicht"}, CONF_ALLOWED_USER, "invalid_user"),
+        ({CONF_MAX_UPLOAD_MB: 51}, CONF_MAX_UPLOAD_MB, "out_of_range"),
+        ({CONF_CONFIRM_TTL_MIN: 0}, CONF_CONFIRM_TTL_MIN, "out_of_range"),
+        ({CONF_CONFIRM_TTL_MIN: 31}, CONF_CONFIRM_TTL_MIN, "out_of_range"),
+        # Nur ändernde Tools können von der Bestätigung ausgenommen werden.
+        ({CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_list"]}, CONF_TOOLS_WITHOUT_CONFIRMATION, "invalid_tools"),
+        ({CONF_CREATE_MISSING_FOLDERS: "ja"}, CONF_CREATE_MISSING_FOLDERS, "invalid_value"),
     ],
 )
 async def test_invalid_input(
@@ -124,7 +148,7 @@ async def test_tool_switches_take_effect_immediately(
         resp = await client.post(endpoint_path(entry.entry_id), json=rpc("tools/list"), headers=bearer(token))
         return [tool["name"] for tool in (await resp.json())["result"]["tools"]]
 
-    assert await _tools() == ALL_TOOLS
+    assert await _tools() == READ_TOOLS
     result = await _open(hass, entry)
     await hass.config_entries.options.async_configure(result["flow_id"], _input(mcp_user.id, **{CONF_ENABLED_TOOLS: ["onedrive_search"]}))
     assert await _tools() == ["onedrive_search"]
@@ -157,7 +181,9 @@ async def test_change_allowed_user(
     assert (await _status(old_token), await _status(new_token)) == (200, 403)
 
     result = await _open(hass, entry)
-    result = await hass.config_entries.options.async_configure(result["flow_id"], _input(other_admin.id, **{CONF_ENABLED_TOOLS: ALL_TOOLS}))
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], _input(other_admin.id, **{CONF_ENABLED_TOOLS: READ_TOOLS})
+    )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.data[CONF_ALLOWED_USER] == other_admin.id
@@ -172,3 +198,21 @@ async def test_change_allowed_user(
     }
     # Die gespeicherten Daten (Token) bleiben unverändert erhalten.
     assert entry.data["token"]["access_token"] == "mock-access-token"
+
+
+async def test_organize_tools_can_be_switched_on(
+    hass: HomeAssistant, client: TestClient, add_entry: Any, mcp_user: MockUser, make_token: MakeToken
+) -> None:
+    """Ändernde Tools sind erst nach dem Einschalten sichtbar; Annotation: nicht nur lesend, nicht zerstörend."""
+    entry = await add_entry(mcp_user)
+    token = await make_token(mcp_user)
+    result = await _open(hass, entry)
+    await hass.config_entries.options.async_configure(result["flow_id"], _input(mcp_user.id, **{CONF_ENABLED_TOOLS: ALL_TOOLS}))
+
+    resp = await client.post(endpoint_path(entry.entry_id), json=rpc("tools/list"), headers=bearer(token))
+    tools = {tool["name"]: tool for tool in (await resp.json())["result"]["tools"]}
+    assert list(tools) == ALL_TOOLS
+    for name in ORGANIZE_TOOLS:
+        assert tools[name]["annotations"]["readOnlyHint"] is False
+        assert tools[name]["annotations"]["destructiveHint"] is False
+        assert "confirm_token" in tools[name]["inputSchema"]["properties"]

@@ -55,7 +55,8 @@
     "error": {
       "invalid_user": "Bitte einen aktiven Home-Assistant-Benutzer auswählen.",
       "invalid_tools": "Unbekanntes Tool ausgewählt.",
-      "out_of_range": "Wert außerhalb des erlaubten Bereichs."
+      "out_of_range": "Wert außerhalb des erlaubten Bereichs.",
+      "invalid_value": "Ungültiger Wert."
     },
     "step": {
       "init": {
@@ -64,14 +65,22 @@
           "enabled_tools": "Eingeschaltete Tools",
           "audit_retention_days": "Audit-Log aufbewahren (Tage)",
           "max_text_mb": "Maximale Größe von Textdateien",
-          "max_file_mb": "Maximale Größe von Bildern und PDFs"
+          "max_file_mb": "Maximale Größe von Bildern und PDFs",
+          "max_upload_mb": "Maximale Upload-Größe",
+          "create_missing_folders": "Fehlende Zwischenordner anlegen",
+          "confirm_ttl_minutes": "Bestätigungscode gültig für",
+          "tools_without_confirmation": "Tools ohne Bestätigungscode"
         },
         "data_description": {
           "allowed_user": "Nur die Zugriffstokens dieses Benutzers dürfen den Endpunkt nutzen. Ein Wechsel wirkt sofort und wird im Audit-Log vermerkt.",
           "enabled_tools": "Nur eingeschaltete Tools sind für Claude sichtbar und aufrufbar. Voreinstellung: nur lesende Tools.",
           "audit_retention_days": "1 bis 365 Tage.",
           "max_text_mb": "Größere Textdateien liefern nur Metadaten und den Weblink (1 bis 50 MB).",
-          "max_file_mb": "Größere Bilder und PDFs liefern nur Metadaten und den Weblink (1 bis 50 MB)."
+          "max_file_mb": "Größere Bilder und PDFs liefern nur Metadaten und den Weblink (1 bis 50 MB).",
+          "max_upload_mb": "Größte Datei, die Claude hochladen darf (1 bis 50 MB).",
+          "create_missing_folders": "Beim Anlegen eines Ordners oder Hochladen einer Datei fehlende übergeordnete Ordner anlegen. Die Vorschau listet jeden neuen Ordner auf.",
+          "confirm_ttl_minutes": "Minuten von der Vorschau bis zum Ablauf des Codes (1 bis 30). Codes verfallen außerdem bei einem Neustart von Home Assistant.",
+          "tools_without_confirmation": "Diese Tools führen schon beim ersten Aufruf aus, ohne Vorschau und Bestätigungscode. Risiko: Eine einzige fehlgeleitete Anweisung verändert dein OneDrive sofort."
         },
         "description": "**Verbindungs-URL:** `{url}`\n\n**claude.ai:** Benutzerdefinierten Connector mit dieser URL anlegen und als erlaubter Home-Assistant-Benutzer anmelden.\n\n**Claude Code:** Als erlaubter Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), dann ausführen:\n\n`{claude_code}`\n\nAlle Einstellungen wirken sofort.",
         "title": "MCP-Zugriff und Tools"

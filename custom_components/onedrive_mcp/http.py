@@ -5,7 +5,9 @@ für HAs IP-Sperre) -> Entry geladen (404) -> der für den Entry gewählte HA-Be
 Transportregeln. Ohne Token verrät der Endpunkt also nicht, welche Entries existieren. Tokens werden nur aus dem
 Authorization-Header gelesen. GET (Server-Sent Events) und DELETE (Sitzungen) gibt es nicht: 405.
 
-Anfragegröße: HAs Standard (16 MiB) – bisher gibt es keine Uploads (folgen in M4).
+Anfragegröße: HA nimmt standardmäßig höchstens 16 MiB je Anfrage an. Uploads kommen Base64-kodiert (D23); nur für den
+erlaubten Benutzer und erst nach der Anmeldung wird die Grenze passend zur Upload-Grenze angehoben (wie gmx_mail_mcp
+D65).
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from __future__ import annotations
 import json
 import logging
 from http import HTTPStatus
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
 
 from aiohttp import web
@@ -21,7 +23,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers.http import KEY_HASS, HomeAssistantView
 
 from .auth import AuthOutcome, async_unauthorized, authenticate
-from .const import CONF_ALLOWED_USER, DOMAIN
+from .const import CONF_ALLOWED_USER, CONF_MAX_UPLOAD_MB, DEFAULT_MAX_UPLOAD_MB, DOMAIN, MAX_FILE_MB
 from .mcp.protocol import REQUEST_USER, SUPPORTED_PROTOCOL_VERSIONS, MessageKind, parse_error
 
 if TYPE_CHECKING:
@@ -34,6 +36,21 @@ _LOGGER = logging.getLogger(__name__)
 MCP_URL: Final = "/api/onedrive_mcp/{entry_id}/mcp"
 HEADER_PROTOCOL_VERSION: Final = "MCP-Protocol-Version"
 CONTENT_TYPE_JSON: Final = "application/json"
+
+
+HA_MAX_REQUEST_BYTES: Final = 16 * 1024 * 1024  # HAs Standard für jede Anfrage
+# Platz für das JSON um die Datei: Pfad, Parameter, Escaping.
+REQUEST_OVERHEAD_BYTES: Final = 1024 * 1024
+
+
+def max_request_bytes(upload_mb: Any) -> int:
+    """Größte Anfrage des erlaubten Benutzers: Upload-Grenze als Base64 plus Rest, mindestens HAs Standard."""
+    try:
+        megabytes: int = min(max(int(upload_mb), 1), MAX_FILE_MB)
+    except TypeError, ValueError:
+        megabytes = DEFAULT_MAX_UPLOAD_MB
+    base64_bytes = -(-megabytes * 1024 * 1024 // 3) * 4
+    return max(HA_MAX_REQUEST_BYTES, base64_bytes + REQUEST_OVERHEAD_BYTES)
 
 
 def endpoint_path(entry_id: str) -> str:
@@ -56,6 +73,8 @@ class McpView(HomeAssistantView):
             return entry
         if (rejection := _check_transport(request)) is not None:
             return rejection
+        # Erst nach der Anmeldung: größere Anfragen nur vom erlaubten Benutzer (wie HAs file_upload).
+        request._client_max_size = max_request_bytes(entry.options.get(CONF_MAX_UPLOAD_MB, DEFAULT_MAX_UPLOAD_MB))  # noqa: SLF001
         try:
             message = json.loads(await request.read())
         except ValueError:  # JSONDecodeError and UnicodeDecodeError
