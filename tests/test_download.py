@@ -20,6 +20,9 @@ from .conftest import rpc
 from .pdfs import pdf_with_text
 
 MB = 1024 * 1024
+ROOT_CHILDREN = f"{GRAPH_BASE_URL}/me/drive/root/children"
+DOCS_CHILDREN = f"{GRAPH_BASE_URL}/me/drive/root:/Docs:/children"
+NBSP = chr(0xA0)  # geschütztes Leerzeichen; bewusst nicht als Literal im Quelltext
 ITEM = f"{GRAPH_BASE_URL}/me/drive/root:/Docs/notiz.txt"
 # Inhalt kommt über die Element-ID aus den Metadaten (D18a); alle Test-Metadaten tragen die ID "F1".
 CONTENT = f"{GRAPH_BASE_URL}/me/drive/items/F1/content"
@@ -272,6 +275,8 @@ async def test_errors(
 ) -> None:
     if item_mock is not None:
         aioclient_mock.get(_urls(path)[0], **item_mock)
+    # Rückfall (D22): der übergeordnete Ordner kennt die Datei auch nicht.
+    aioclient_mock.get(ROOT_CHILDREN, json={"value": [{"id": "X", "name": "andere.txt"}]})
 
     result = await _call(loaded_entry, {"path": path})
 
@@ -359,6 +364,7 @@ async def test_log_names_the_failing_request_without_path(
     """Das Log zeigt, welche Anfrage scheitert (Metadaten oder Inhalt), aber weder Pfad noch ID."""
     if failing == "item":
         aioclient_mock.get(ITEM, status=HTTPStatus.NOT_FOUND, json={"error": {"code": "itemNotFound"}})
+        aioclient_mock.get(DOCS_CHILDREN, json={"value": []})
     else:
         aioclient_mock.get(ITEM, json=_meta())
         aioclient_mock.get(CONTENT, status=HTTPStatus.NOT_FOUND, json={"error": {"code": "itemNotFound"}})
@@ -370,3 +376,126 @@ async def test_log_names_the_failing_request_without_path(
     assert "notiz" not in caplog.text
     assert "Docs" not in caplog.text
     assert "F1" not in caplog.text
+
+
+# --------------------------------------------------------------------------- Rückfall über den übergeordneten Ordner (D22)
+
+WELCOME = "/Erste Schritte mit OneDrive.pdf"
+WELCOME_ID = "ED948E2F00891E58!102"
+WELCOME_BY_ID = f"{GRAPH_BASE_URL}/me/drive/items/{WELCOME_ID}"
+
+
+def _welcome(real_name: str) -> dict[str, Any]:
+    return _meta(name=real_name, size=None, mime="application/pdf", id=WELCOME_ID)
+
+
+async def test_fallback_finds_name_with_special_spaces(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Pfad liefert 404, weil der echte Name geschützte Leerzeichen enthält: Treffer über den übergeordneten Ordner."""
+    real_name = f"Erste{NBSP}Schritte{NBSP}mit{NBSP}OneDrive.pdf"
+    data = pdf_with_text("Willkommen")
+    aioclient_mock.get(str(item_url(WELCOME)), status=HTTPStatus.NOT_FOUND, json={"error": {"code": "itemNotFound"}})
+    aioclient_mock.get(ROOT_CHILDREN, json={"value": [{"id": "A", "name": "Anlagen"}, {"id": WELCOME_ID, "name": real_name}]})
+    aioclient_mock.get(WELCOME_BY_ID, json=_welcome(real_name))
+    aioclient_mock.get(f"{WELCOME_BY_ID}/content", content=data)
+
+    meta, blocks = _parts(await _call(loaded_entry, {"path": WELCOME}))
+
+    assert meta["content"] == "included"
+    assert meta["lookup"] == "matched_in_parent_folder"
+    assert "Willkommen" in blocks[0]["text"]
+    children_call = next(call for call in aioclient_mock.mock_calls if str(call[1]).startswith(ROOT_CHILDREN))
+    assert children_call[1].query["$select"] == "id,name"
+    audit = _audit(loaded_entry)
+    assert (audit["outcome"], audit["detail"], audit["path"]) == ("ok", "path_fallback", WELCOME)
+
+
+async def test_fallback_prefers_exact_name_and_ignores_case_only_as_second_choice(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Exakter Name schlägt den nachsichtigen Vergleich (hier: anderer Fall der Großschreibung)."""
+    aioclient_mock.get(str(item_url(WELCOME)), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(
+        ROOT_CHILDREN,
+        json={
+            "value": [
+                {"id": "OTHER", "name": "erste schritte mit onedrive.pdf"},
+                {"id": WELCOME_ID, "name": "Erste Schritte mit OneDrive.pdf"},
+            ]
+        },
+    )
+    aioclient_mock.get(WELCOME_BY_ID, json=_welcome("Erste Schritte mit OneDrive.pdf"))
+    aioclient_mock.get(f"{WELCOME_BY_ID}/content", content=pdf_with_text("x"))
+
+    meta, _blocks = _parts(await _call(loaded_entry, {"path": WELCOME}))
+
+    assert meta["content"] == "included"
+    assert not any("/items/OTHER" in str(call[1]) for call in aioclient_mock.mock_calls)
+
+
+async def test_fallback_case_insensitive(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(str(item_url("/erste schritte mit onedrive.pdf")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(ROOT_CHILDREN, json={"value": [{"id": WELCOME_ID, "name": "Erste Schritte mit OneDrive.pdf"}]})
+    aioclient_mock.get(WELCOME_BY_ID, json=_welcome("Erste Schritte mit OneDrive.pdf"))
+    aioclient_mock.get(f"{WELCOME_BY_ID}/content", content=pdf_with_text("x"))
+
+    meta, _blocks = _parts(await _call(loaded_entry, {"path": "/erste schritte mit onedrive.pdf"}))
+
+    assert meta["name"] == "Erste Schritte mit OneDrive.pdf"
+    assert meta["lookup"] == "matched_in_parent_folder"
+
+
+async def test_fallback_ambiguous_is_not_found(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Passen mehrere Einträge nur nachsichtig, wird keiner genommen."""
+    aioclient_mock.get(str(item_url(WELCOME)), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(
+        ROOT_CHILDREN,
+        json={
+            "value": [
+                {"id": "A1", "name": f"Erste{NBSP}Schritte mit OneDrive.pdf"},
+                {"id": "A2", "name": "ERSTE SCHRITTE MIT ONEDRIVE.PDF"},
+            ]
+        },
+    )
+
+    result = await _call(loaded_entry, {"path": WELCOME})
+
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == f"File not found: {WELCOME}"
+    assert not any("/items/" in str(call[1]) for call in aioclient_mock.mock_calls)
+
+
+async def test_fallback_parent_missing(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ITEM, status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(DOCS_CHILDREN, status=HTTPStatus.NOT_FOUND)
+
+    result = await _call(loaded_entry, {"path": "/Docs/notiz.txt"})
+
+    assert result["isError"] is True
+    assert _audit(loaded_entry)["error"] == "not_found"
+
+
+async def test_fallback_not_used_for_other_errors(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Nur bei 404 wird im Ordner gesucht, nicht z. B. bei verweigertem Zugriff."""
+    aioclient_mock.get(ITEM, status=HTTPStatus.FORBIDDEN)
+    # Der Rückfall würde hier sogar etwas finden – er darf trotzdem nicht benutzt werden.
+    aioclient_mock.get(DOCS_CHILDREN, json={"value": [{"id": "F1", "name": "notiz.txt"}]})
+    aioclient_mock.get(f"{GRAPH_BASE_URL}/me/drive/items/F1", json=_meta())
+    aioclient_mock.get(CONTENT, content=b"darf nicht gelesen werden")
+
+    result = await _call(loaded_entry, {"path": "/Docs/notiz.txt"})
+
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == "OneDrive denied access to this item"
+    assert aioclient_mock.call_count == 1
+
+
+def test_normalize_name() -> None:
+    from custom_components.onedrive_mcp.mcp.tools.common import normalize_name  # noqa: PLC0415
+
+    composed, decomposed = "Notiz " + chr(0xE4), "Notiz a" + chr(0x308)  # "ä" als ein Zeichen bzw. a + Trema (macOS)
+    assert normalize_name(composed) == normalize_name(decomposed)
+    assert normalize_name(f"A{NBSP}B") == normalize_name("a b")
+    assert normalize_name("A" + chr(0x2009) + "B") == "a b"  # schmales Leerzeichen
+    assert normalize_name("A" + chr(0x200B) + "B") == "ab"  # Nullbreitenzeichen
+    assert normalize_name("Straße") == normalize_name("STRASSE")  # casefold
+    assert normalize_name("a b") != normalize_name("ab")

@@ -74,7 +74,10 @@ zusätzlich mit dem Pfad jedes Treffers.
 | alles andere, oder zu groß | nur Metadaten, Grund (`reason`) und OneDrive-Weblink | – |
 
 Die Limits sind im Konfigurationsdialog einstellbar (1–50 MB). Bilder und PDFs
-werden an ihren Bytes erkannt, nicht nur an der Endung.
+werden an ihren Bytes erkannt, nicht nur an der Endung. Findet OneDrive eine Datei
+über den Pfad nicht, sucht das Tool den Namen im übergeordneten Ordner (z. B. bei
+geschützten Leerzeichen oder abweichender Groß-/Kleinschreibung) und nimmt nur
+einen eindeutigen Treffer.
 
 `onedrive_get_audit_log(limit=50)`: die neuesten Einträge zuerst (höchstens 500).
 

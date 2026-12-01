@@ -91,6 +91,7 @@ def _audited(tool: Tool, audit: AuditLog) -> Tool:
                 count=facts.get("count"),
                 user=REQUEST_USER.get(),
                 error=facts.get("error"),
+                detail=facts.get("detail"),
             )
         except Exception:
             _LOGGER.exception("Audit-Eintrag für %s konnte nicht geschrieben werden", tool.name)  # Aufruf läuft weiter

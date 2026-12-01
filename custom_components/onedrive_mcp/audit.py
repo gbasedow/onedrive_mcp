@@ -74,6 +74,7 @@ class AuditLog:
         user: str | None = None,
         error: Any = None,
         previous_user: str | None = None,
+        detail: Any = None,
     ) -> dict[str, Any]:
         """Einen Eintrag speichern. Nur Werte passenden Typs werden übernommen."""
         entry: dict[str, Any] = {
@@ -89,6 +90,8 @@ class AuditLog:
             entry["error"] = clean_text(error, MAX_ERROR_CHARS)
         if previous_user:
             entry["previous_user"] = previous_user
+        if isinstance(detail, str) and detail:
+            entry["detail"] = clean_text(detail, MAX_ERROR_CHARS)
         self._entries.append(entry)
         self._prune()
         self.on_change()

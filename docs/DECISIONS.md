@@ -130,3 +130,18 @@ erneut über den Pfad. Grund: Beim ersten Test mit einem echten OneDrive meldete
 404 `itemNotFound`; die Pfadauflösung wird so nur einmal gebraucht. IDs werden nur im Format persönlicher Laufwerke
 akzeptiert (Buchstaben, Ziffern, `!._-`, höchstens 200 Zeichen), sonst Rückfall auf den Pfad. Log-Meldungen des
 Graph-Clients nennen die Art der Anfrage ohne Pfad, ID oder Suchbegriff.
+
+## D19a – Pfade der Suchtreffer dekodieren (0.2.2)
+Graph liefert `parentReference.path` prozentkodiert (`/drive/root:/Test%20MCP/Unterordner%20%C3%84`), den Namen
+eines Elements dagegen nicht. Der Ordnerteil wird mit `unquote` dekodiert, bevor der Pfad gebildet und gegen den
+Suchordner gefiltert wird. (Die Annahme in D19, der Pfad komme unkodiert, war falsch; erkannt beim ersten Test mit
+einem echten OneDrive.)
+
+## D22 – Rückfall bei „nicht gefunden" in `onedrive_download` (0.2.2)
+Liefert Graph für den Pfad 404, listet das Tool den übergeordneten Ordner (nur `id,name`) und sucht den Namen: erst
+exakt, dann nachsichtig (Unicode-NFC, alle Leerzeichen-Arten als Leerzeichen, unsichtbare Formatzeichen entfernt,
+ohne Groß-/Kleinschreibung wie OneDrive selbst). Nur ein eindeutiger Treffer wird genommen, und zwar über seine ID;
+bei mehreren oder keinem bleibt es bei „nicht gefunden". Nur bei 404, nie bei anderen Fehlern (z. B. 403). Ausgabe
+`lookup: matched_in_parent_folder`, Audit-Log `detail: path_fallback`. Anlass: eine in der Liste sichtbare Datei
+(alte Element-ID `…!102`) war über den Pfad nicht auffindbar; Ursache (Sonderzeichen im Namen oder Microsoft-
+Eigenheit) war von außen nicht zu unterscheiden, der Rückfall deckt beides ab.

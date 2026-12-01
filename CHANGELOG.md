@@ -10,6 +10,20 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
 - `hacs.json`, `.gitignore`, `LICENSE` (MIT)
 
+## [0.2.2] - 2026-12-01
+
+Korrekturen nach dem Test mit einem echten OneDrive (Testkonto).
+
+### Behoben
+- `onedrive_search`: Pfade der Treffer kamen prozentkodiert zurück (`/Test%20MCP/…`), und die Suche mit `path`
+  fand dadurch nichts – der Ordnerfilter verglich den kodierten Pfad. Graph liefert `parentReference.path`
+  prozentkodiert; er wird jetzt dekodiert (D19a).
+- `onedrive_download`: Eine in der Liste sichtbare Datei („Erste Schritte mit OneDrive.pdf") war über ihren Pfad nicht
+  auffindbar (Graph 404 schon bei den Metadaten). Neu: Bei 404 sucht das Tool den Namen im übergeordneten Ordner –
+  erst exakt, dann ohne Unterschied bei Leerzeichen-Arten, Unicode-Form und Groß-/Kleinschreibung – und nimmt nur
+  einen eindeutigen Treffer, über dessen ID (D22). Ausgabe `lookup: matched_in_parent_folder`, im Audit-Log
+  `detail: path_fallback`.
+
 ## [0.2.1] - 2026-12-01
 
 ### Behoben

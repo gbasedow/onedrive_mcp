@@ -121,6 +121,13 @@ def content_url(path: str) -> URL:
 _ITEM_ID_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9!._-]{0,199}")
 
 
+def item_by_id_url(item_id: str) -> URL | None:
+    """URL der Metadaten über die Element-ID; None, wenn die ID nicht dem erwarteten Format entspricht."""
+    if not _ITEM_ID_RE.fullmatch(item_id):
+        return None
+    return _url(f"/me/drive/items/{quote(item_id, safe='!')}")
+
+
 def item_content_url(item_id: str) -> URL | None:
     """URL des Inhalts über die Element-ID (D18a); None, wenn die ID nicht dem erwarteten Format entspricht."""
     if not _ITEM_ID_RE.fullmatch(item_id):
