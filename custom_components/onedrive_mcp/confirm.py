@@ -78,8 +78,16 @@ class ConfirmTokens:
         payload = _b64(json.dumps(body, separators=(",", ":")).encode())
         return f"{payload}.{self._sign(payload)}"
 
+    def check(self, token: str, action: str, params: Any) -> None:
+        """Prüfen wie :meth:`consume`, ohne den Code zu verbrauchen (D27a: vor dem Plan); wirft :class:`InvalidTokenError`."""
+        self._validate(token, action, params)
+
     def consume(self, token: str, action: str, params: Any) -> None:
         """Accept the code once; raises :class:`InvalidTokenError` otherwise."""
+        nonce, expiry = self._validate(token, action, params)
+        self._used[nonce] = expiry
+
+    def _validate(self, token: str, action: str, params: Any) -> tuple[str, float]:
         now = self._clock()
         self._used = {k: v for k, v in self._used.items() if v >= now}
         payload, _, signature = token.partition(".")
@@ -96,4 +104,4 @@ class ConfirmTokens:
             raise InvalidTokenError("expired")
         if nonce in self._used:
             raise InvalidTokenError("already used")
-        self._used[nonce] = expiry
+        return nonce, expiry

@@ -24,10 +24,12 @@ jobs:
       - uses: home-assistant/actions/hassfest@master
 
   hacs:
+    # Die HACS-Action prüft nur öffentliche Repositories; bei einem privaten Repo wird der Job übersprungen (D29).
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
-    if: false # aktivieren, sobald das Repo öffentlich/HACS-bereit ist
     steps:
-      - uses: actions/checkout@v4
       - uses: hacs/action@main
         with:
           category: integration
+          # Die Integration ist (noch) nicht in home-assistant/brands eingetragen.
+          ignore: brands

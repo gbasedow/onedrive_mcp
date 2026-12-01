@@ -5,13 +5,14 @@ Unterordner), ``limit`` (1–1000, Standard 100). Graph durchsucht Namen, Metada
 Ausgabe wie ``onedrive_list``, zusätzlich mit dem Pfad jedes Treffers (falls Graph ihn liefert).
 
 Bei ``path`` sucht Graph bereits ab diesem Ordner; Treffer mit bekanntem Pfad außerhalb werden zusätzlich verworfen.
+Das Audit-Log nennt neben der Trefferzahl ``raw_count``: wie viele Einträge Graph geliefert hat, vor diesem Filter (D28).
 """
 
 from __future__ import annotations
 
 import unicodedata
+from collections.abc import Callable
 from typing import Any, Final
-from urllib.parse import unquote
 
 from ...audit import clean_text
 from ...client.graph import GraphError, search_url
@@ -27,13 +28,13 @@ from .common import (
     collect,
     get_int,
     get_path,
+    item_path,
     item_summary,
     json_result,
     tool_error,
 )
 
 NAME: Final = "onedrive_search"
-MAX_PATH_CHARS: Final = 1000
 
 INPUT_SCHEMA: Final[dict[str, Any]] = {
     "type": "object",
@@ -72,19 +73,7 @@ def _query(arguments: dict[str, Any]) -> str:
     return query
 
 
-def item_path(raw: dict[str, Any], name: str) -> str | None:
-    """Pfad eines Treffers aus ``parentReference.path`` (``/drive/root:/a/b``); None, wenn Graph ihn nicht liefert."""
-    parent = raw.get("parentReference")
-    parent_path = parent.get("path") if isinstance(parent, dict) else None
-    if not isinstance(parent_path, str) or "root:" not in parent_path:
-        return None
-    # Graph liefert den Pfad prozentkodiert (/drive/root:/Test%20MCP); der Name selbst ist es nicht (D19a).
-    folder = unquote(parent_path.split("root:", 1)[1]).strip("/")
-    path = f"/{folder}/{name}" if folder else f"/{name}"
-    return clean_text(path, MAX_PATH_CHARS)
-
-
-def _converter(scope: str) -> Any:
+def _converter(scope: str) -> Callable[[Any], dict[str, Any] | None]:
     def _convert(raw: Any) -> dict[str, Any] | None:
         item = item_summary(raw)
         if item is None:
@@ -108,16 +97,25 @@ def build(context: ToolContext) -> Tool:
             limit = get_int(arguments, "limit", default=LIST_DEFAULT_LIMIT, minimum=1, maximum=LIST_MAX_LIMIT, path=path)
         except ArgumentError as err:
             return tool_error(err.message, code=err.code, path=err.path)
+        convert = _converter(path)
+        raw_count = 0
+
+        def counting(raw: Any) -> dict[str, Any] | None:
+            nonlocal raw_count
+            raw_count += 1
+            return convert(raw)
+
         try:
             items, truncated = await collect(
-                context.graph, search_url(path, query), limit=limit, select=f"{ITEM_SELECT},parentReference", convert=_converter(path)
+                context.graph, search_url(path, query), limit=limit, select=f"{ITEM_SELECT},parentReference", convert=counting
             )
         except GraphError as err:
             message = f"Folder not found: {path}" if err.code == "not_found" else err.message
             return tool_error(message, code=err.code, path=path)
+        # D28: Zahl der von Graph gelieferten (und geprüften) Einträge vor dem Filtern, zur Diagnose des Suchindex.
         return json_result(
             {"query": query, "path": path, "count": len(items), "truncated": truncated, "items": items},
-            audit={"count": len(items), "path": path},
+            audit={"count": len(items), "path": path, "raw_count": raw_count},
         )
 
     return Tool(

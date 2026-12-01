@@ -41,7 +41,17 @@ from ...const import (
 )
 from ..protocol import Tool, ToolResult
 from ..registry import ToolContext, ToolSpec, skips_confirmation
-from .common import ArgumentError, check_keys, get_path, item_summary, json_result, lookup_item, tool_error
+from .common import (
+    ArgumentError,
+    check_keys,
+    get_path,
+    item_path,
+    item_summary,
+    json_result,
+    lookup_item,
+    path_key,
+    tool_error,
+)
 from .download import limit_mb
 
 CREATE_FOLDER: Final = "onedrive_create_folder"
@@ -87,6 +97,17 @@ def _token(arguments: dict[str, Any]) -> str | None:
     return token
 
 
+def _checked_token(context: ToolContext, name: str, arguments: dict[str, Any], params: dict[str, Any], *, skip: bool) -> str | None:
+    """Code aus den Argumenten; ein mitgegebener Code wird geprüft, aber nicht verbraucht (D27a)."""
+    token = _token(arguments)
+    if token is not None and not skip:
+        try:
+            context.tokens.check(token, name, params)
+        except InvalidTokenError as err:
+            raise ArgumentError(INVALID_CODE_MESSAGE, code="confirm_token_invalid", path=params.get("path")) from err
+    return token
+
+
 async def _two_step(
     context: ToolContext,
     name: str,
@@ -94,16 +115,21 @@ async def _two_step(
     params: dict[str, Any],
     plan_fn: Callable[[], Awaitable[Plan]],
 ) -> ToolResult:
-    """Gemeinsamer Ablauf: Plan erstellen -> Vorschau mit Code, oder Code prüfen -> ausführen."""
+    """Gemeinsamer Ablauf: Plan erstellen -> Vorschau mit Code, oder Code prüfen -> Plan -> ausführen.
+
+    Ein mitgegebener Code wird schon **vor** dem Plan geprüft (D27a), damit ein ungültiger, abgelaufener oder schon
+    benutzter Code immer als solcher gemeldet wird (und nicht z. B. als „nicht gefunden“, weil die Quelle schon
+    verschoben ist). Verbraucht wird er erst nach dem Plan, unmittelbar vor der Ausführung.
+    """
+    skip = skips_confirmation(context.options(), name)
     try:
-        token = _token(arguments)
+        token = _checked_token(context, name, arguments, params, skip=skip)
         plan = await plan_fn()
     except ArgumentError as err:
         return tool_error(err.message, code=err.code, path=err.path if err.path is not None else params.get("path"))
     except GraphError as err:
         return tool_error(err.message, code=err.code, path=params.get("path"))
 
-    skip = skips_confirmation(context.options(), name)
     if not skip and token is None:
         payload = {"preview": plan.preview, "confirm_token": context.tokens.issue(name, params), "expires_in_seconds": context.tokens.ttl}
         return json_result(payload, audit={**plan.audit, "outcome": "preview"})
@@ -328,7 +354,8 @@ def _build_upload(context: ToolContext) -> Tool:
                     )
                 return {"uploaded": _summary(item, path), "replaced": existing is not None, "created_folders": missing}
 
-            return Plan(preview, execute, {"path": path, "count": 1})
+            # D28: Ersetzen im Audit-Log erkennbar (Vorschau und Ausführung).
+            return Plan(preview, execute, {"path": path, "count": 1, "replaced": existing is not None})
 
         return await _two_step(context, UPLOAD, arguments, params, plan)
 
@@ -360,6 +387,22 @@ def _build_upload(context: ToolContext) -> Tool:
 # --------------------------------------------------------------------------- onedrive_move
 
 
+MOVE_SELECT: Final = f"{ITEM_SELECT},parentReference"
+
+
+def _check_move_target(source: str, destination: str, path: str) -> None:
+    """Nicht in sich selbst oder einen Unterordner, nicht in den bisherigen Ordner (D26).
+
+    Verglichen wird wie OneDrive vergleicht – ohne Unterschied bei Groß-/Kleinschreibung, Unicode-Form und
+    Leerzeichen-Arten (D26a); sonst käme ``/Ebene 1`` -> ``/ebene 1/Sub`` an der Prüfung vorbei.
+    """
+    source_key, destination_key = path_key(source), path_key(destination)
+    if destination_key == source_key or destination_key.startswith(source_key + "/"):
+        raise ArgumentError("A folder cannot be moved into itself", path=path)
+    if destination_key == path_key(_parent(source)):
+        raise ArgumentError(f"{path} is already in {destination}", path=path)
+
+
 def _build_move(context: ToolContext) -> Tool:
     async def handler(arguments: dict[str, Any]) -> ToolResult:
         try:
@@ -369,20 +412,25 @@ def _build_move(context: ToolContext) -> Tool:
             destination = normalize_path(arguments["destination"]) if isinstance(arguments.get("destination"), str) else None
             if destination is None:
                 raise ArgumentError("destination must be a folder path", path=path)
-            if destination == path or destination.startswith(path + "/"):
-                raise ArgumentError("A folder cannot be moved into itself", path=path)
-            if destination == _parent(path):
-                raise ArgumentError(f"{path} is already in {destination}", path=path)
+            _check_move_target(path, destination, path)
         except ArgumentError as err:
             return tool_error(err.message, code=err.code, path=err.path)
         except ValueError as err:
             return tool_error(f"Invalid destination: {err}", code="invalid_path", path=arguments.get("path"))
 
         async def plan() -> Plan:
-            source, _ = await lookup_item(context.graph, path, ITEM_SELECT)
-            target_folder, _ = await lookup_item(context.graph, destination, ITEM_SELECT)
+            source, _ = await lookup_item(context.graph, path, MOVE_SELECT)
+            target_folder, _ = await lookup_item(context.graph, destination, MOVE_SELECT)
             if not isinstance(target_folder.get("folder"), dict):
                 raise ArgumentError(f"{destination} is not a folder", code="not_a_folder", path=path)
+            # D26a: dieselben Regeln mit den Pfaden, unter denen OneDrive die Elemente wirklich führt (deckt andere
+            # Schreibweisen und den Rückfall aus D22 ab); dazu dieselbe ID = derselbe Ordner.
+            if source.get("id") is not None and source.get("id") == target_folder.get("id"):
+                raise ArgumentError("A folder cannot be moved into itself", path=path)
+            real_source = item_path(source, str(source.get("name", "")))
+            real_target = "/" if destination == "/" else item_path(target_folder, str(target_folder.get("name", "")))
+            if real_source is not None and real_target is not None:
+                _check_move_target(real_source, real_target, path)
             name = str(source.get("name", path.rpartition("/")[2]))
             new_path = _join(destination, name)
             if await _exists(context.graph, new_path) is not None:

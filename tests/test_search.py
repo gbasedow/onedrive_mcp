@@ -163,3 +163,27 @@ async def test_paths_are_decoded_and_scope_filter_works(loaded_entry: MockConfig
         "/Test MCP/Unterordner Ä/Rechnung Test.pdf",
         "/Test MCP/Prozent%25/100%.txt",
     ]
+
+
+async def test_search_audit_counts_raw_hits(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """D28: ``raw_count`` zählt, was Graph geliefert hat, vor dem Ordnerfilter; ohne Suchbegriff."""
+    aioclient_mock.get(
+        str(search_url("/Dokumente", "geheim")),
+        json={"value": [_hit("a.txt", "/drive/root:/Dokumente"), _hit("d.txt", "/drive/root:/Fotos"), _hit("x.txt", "/drive/root:/X")]},
+    )
+
+    payload = _payload(await _call(loaded_entry, {"query": "geheim", "path": "/Dokumente"}))
+
+    assert payload["count"] == 1
+    entry = loaded_entry.runtime_data.audit.audit.latest(1)[0]
+    assert (entry["count"], entry["raw_count"]) == (1, 3)
+    assert "geheim" not in json.dumps(entry)
+
+
+async def test_search_audit_raw_count_zero(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(str(search_url("/", "nichts")), json={"value": []})
+
+    _payload(await _call(loaded_entry, {"query": "nichts"}))
+
+    entry = loaded_entry.runtime_data.audit.audit.latest(1)[0]
+    assert (entry["count"], entry["raw_count"]) == (0, 0)

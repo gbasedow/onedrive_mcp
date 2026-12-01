@@ -16,8 +16,8 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 ## 2. Herkunft und Stand
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
-`docs/DECISIONS.md` (D1–D12), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **M4 abgeschlossen** (0.3.0; davor M3 mit Korrekturen D18a, D19a, D22):
+`docs/DECISIONS.md` (D1–D29), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
+Architektur siehe `SPEC.md`. Aktueller Stand: **M4 abgeschlossen** (0.3.1 mit Korrekturen D26a, D27a, D28, D29; davor M3 mit D18a, D19a, D22):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
 - `http.py` + `auth.py` (Endpunkt), `mcp/protocol.py`, `mcp/registry.py`, Tools in `mcp/tools/`
@@ -27,7 +27,9 @@ Architektur siehe `SPEC.md`. Aktueller Stand: **M4 abgeschlossen** (0.3.0; davor
   mit Zwei-Schritt-Ablauf und `confirm.py` (D27); Upload-Session im Graph-Client.
 - Noch nicht: `onedrive_delete` (M5).
 
-Nächster Schritt: M5 laut `SPEC.md` Abschnitt 7 – Vorgehen vorher mit dem Nutzer abstimmen.
+Nächster Schritt: M5 laut `SPEC.md` Abschnitt 7 – mit dem Nutzer abgestimmt (Dezember 2026): nur Papierkorb, Ordner
+mit Inhalt erlaubt (Vorschau rekursiv gezählt bis 1000, erste 20 Namen), Wurzel und Spezialordner selbst gesperrt,
+Tageslimit als Option (Standard 0 = ohne, gezählt wird jedes Element).
 
 ## 3. Arbeitsregeln
 

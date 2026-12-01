@@ -9,6 +9,7 @@ import json
 import unicodedata
 from collections.abc import Callable, Iterable
 from typing import Any, Final
+from urllib.parse import unquote
 
 from yarl import URL
 
@@ -27,6 +28,7 @@ from ...const import LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT, LIST_PAGE_SIZE
 from ..protocol import ToolResult
 
 MAX_NAME_CHARS: Final = 400
+MAX_PATH_CHARS: Final = 1000
 # Schutz vor endlosem Blättern (gleicher nextLink, leere Seiten).
 MAX_PAGES: Final = 50
 # Felder eines DriveItems, die die Tools ausgeben.
@@ -116,6 +118,23 @@ def item_summary(raw: Any) -> dict[str, Any] | None:
     if isinstance(folder, dict) and (child_count := _int_or_none(folder.get("childCount"))) is not None:
         item["child_count"] = child_count
     return item
+
+
+def item_path(raw: dict[str, Any], name: str) -> str | None:
+    """Pfad eines Elements aus ``parentReference.path`` (``/drive/root:/a/b``); None, wenn Graph ihn nicht liefert."""
+    parent = raw.get("parentReference")
+    parent_path = parent.get("path") if isinstance(parent, dict) else None
+    if not isinstance(parent_path, str) or "root:" not in parent_path:
+        return None
+    # Graph liefert den Pfad prozentkodiert (/drive/root:/Test%20MCP); der Name selbst ist es nicht (D19a).
+    folder = unquote(parent_path.split("root:", 1)[1]).strip("/")
+    path = f"/{folder}/{name}" if folder else f"/{name}"
+    return clean_text(path, MAX_PATH_CHARS)
+
+
+def path_key(path: str) -> str:
+    """Pfad für den Vergleich, wie OneDrive ihn sieht (D26a): jedes Segment wie in :func:`normalize_name`."""
+    return "/".join(normalize_name(segment) for segment in path.split("/"))
 
 
 def normalize_name(name: str) -> str:
