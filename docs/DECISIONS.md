@@ -123,3 +123,10 @@ Verbindungs-URL und Claude-Code-Befehl. Alles wirkt ohne Neuladen. Der Endpunkt 
 Anfrage aus den Entry-Daten; ein Wechsel wird im Audit-Log vermerkt (`tool="options"`, `outcome="allowed_user_changed"`,
 neuer und bisheriger Benutzer). Die Tool-Auswahl wird ab dem ersten Speichern explizit gespeichert (`enabled_tools`,
 `known_tools`).
+
+## D18a – Dateiinhalt über die Element-ID (0.2.1)
+`onedrive_download` lädt den Inhalt über `/me/drive/items/{id}/content` mit der ID aus der Metadaten-Antwort, nicht
+erneut über den Pfad. Grund: Beim ersten Test mit einem echten OneDrive meldete Graph für eine vorhandene Datei
+404 `itemNotFound`; die Pfadauflösung wird so nur einmal gebraucht. IDs werden nur im Format persönlicher Laufwerke
+akzeptiert (Buchstaben, Ziffern, `!._-`, höchstens 200 Zeichen), sonst Rückfall auf den Pfad. Log-Meldungen des
+Graph-Clients nennen die Art der Anfrage ohne Pfad, ID oder Suchbegriff.

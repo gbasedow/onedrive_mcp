@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
@@ -114,6 +115,28 @@ def item_url(path: str) -> URL:
 def content_url(path: str) -> URL:
     """URL des Inhalts einer Datei."""
     return _url(f"{_item_address(path)}/content")
+
+
+# Element-IDs persönlicher Laufwerke, z. B. ``ED948E2F00891E58!102`` oder ``ED948E2F00891E58!s4441a…``.
+_ITEM_ID_RE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9!._-]{0,199}")
+
+
+def item_content_url(item_id: str) -> URL | None:
+    """URL des Inhalts über die Element-ID (D18a); None, wenn die ID nicht dem erwarteten Format entspricht."""
+    if not _ITEM_ID_RE.fullmatch(item_id):
+        return None
+    return _url(f"/me/drive/items/{quote(item_id, safe='!')}/content")
+
+
+def describe_request(url: URL) -> str:
+    """Art einer Graph-Anfrage fürs Log, ohne Pfad, Element-ID, Suchbegriff oder Query-Parameter.
+
+    Beispiele: ``/me/drive/root:<path>:/content``, ``/me/drive/items/<id>/content``, ``/me/drive/root/search(<query>)``.
+    """
+    path = url.raw_path.removeprefix(URL(GRAPH_BASE_URL).raw_path)
+    path = re.sub(r"root:/[^:]*(:|$)", lambda m: "root:<path>" + m.group(1), path)
+    path = re.sub(r"/items/[^/]+", "/items/<id>", path)
+    return re.sub(r"search\(q=[^)]*\)", "search(<query>)", path)
 
 
 def search_url(path: str, query: str) -> URL:
@@ -217,7 +240,9 @@ class GraphClient:
             if answer.status in _RETRYABLE:
                 wait = GRAPH_DEFAULT_RETRY_AFTER_S if answer.retry_after is None else answer.retry_after
                 if wait > GRAPH_MAX_RETRY_AFTER_S or attempt >= GRAPH_MAX_ATTEMPTS:
-                    _LOGGER.warning("Microsoft Graph drosselt (HTTP %s), Versuch %s; Abbruch", answer.status, attempt)
+                    _LOGGER.warning(
+                        "Microsoft Graph drosselt %s (HTTP %s), Versuch %s; Abbruch", describe_request(url), answer.status, attempt
+                    )
                     raise GraphError(
                         "throttled",
                         f"OneDrive is throttling requests; try again in about {max(1, round(wait))} seconds",
@@ -226,7 +251,7 @@ class GraphClient:
                 _LOGGER.debug("Microsoft Graph drosselt (HTTP %s), warte %.1f s", answer.status, wait)
                 await self._sleep(wait)
                 continue
-            raise self._error_for(answer.status, answer.body)
+            raise self._error_for(answer.status, answer.body, url)
 
     async def _request(self, url: URL, params: Mapping[str, str] | None, *, max_bytes: int | None) -> _Answer:
         """Eine Anfrage. Mit ``max_bytes`` (Inhalt): keine automatische Weiterleitung, Body begrenzt gelesen."""
@@ -259,7 +284,7 @@ class GraphClient:
                     answer.body = await _json_or_none(response)
                 return answer
         except (ClientError, TimeoutError) as err:
-            _LOGGER.warning("Microsoft Graph nicht erreichbar: %s", type(err).__name__)
+            _LOGGER.warning("Microsoft Graph nicht erreichbar (%s): %s", describe_request(url), type(err).__name__)
             raise GraphError("connection", "Could not reach Microsoft Graph") from err
 
     async def _download(self, location: str, max_bytes: int) -> bytes:
@@ -290,9 +315,9 @@ class GraphClient:
         token = {**entry.data["token"], "expires_at": 0}
         self._session.hass.config_entries.async_update_entry(entry, data={**entry.data, "token": token})
 
-    def _error_for(self, status: int, body: Any) -> GraphError:
+    def _error_for(self, status: int, body: Any, url: URL) -> GraphError:
         code = _graph_error_code(body)
-        _LOGGER.warning("Microsoft Graph antwortete mit HTTP %s (%s)", status, code or "ohne Fehlercode")
+        _LOGGER.warning("Microsoft Graph antwortete auf %s mit HTTP %s (%s)", describe_request(url), status, code or "ohne Fehlercode")
         if status == HTTPStatus.UNAUTHORIZED:
             self._on_auth_failed()
             return GraphError("unauthorized", "OneDrive access was revoked or has expired; sign in again in Home Assistant", status=status)

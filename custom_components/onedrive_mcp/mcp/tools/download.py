@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 from ...audit import clean_text
-from ...client.graph import GraphError, content_url, item_url
+from ...client.graph import GraphError, content_url, item_content_url, item_url
 from ...const import (
     CONF_MAX_FILE_MB,
     CONF_MAX_TEXT_MB,
@@ -134,8 +134,11 @@ async def _load(context: ToolContext, path: str) -> tuple[dict[str, Any], bytes]
         limit = limit_mb(options, CONF_MAX_FILE_MB, DEFAULT_MAX_FILE_MB)
     if meta["size"] is not None and meta["size"] > limit * MEBIBYTE:
         return _without_content(meta, "too_large", limit_mb=limit)
+    # Inhalt über die Element-ID aus den Metadaten (D18a); nur ohne brauchbare ID über den Pfad.
+    raw_id = raw.get("id")
+    source = (item_content_url(raw_id) if isinstance(raw_id, str) else None) or content_url(path)
     try:
-        return meta, await context.graph.get_content(content_url(path), limit * MEBIBYTE)
+        return meta, await context.graph.get_content(source, limit * MEBIBYTE)
     except GraphError as err:
         if err.code == "too_large":
             return _without_content(meta, "too_large", limit_mb=limit)

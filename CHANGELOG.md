@@ -10,6 +10,17 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
 - `hacs.json`, `.gitignore`, `LICENSE` (MIT)
 
+## [0.2.1] - 2026-12-01
+
+### Behoben
+- `onedrive_download` meldete bei einer vorhandenen Datei „File not found" (Graph: 404 `itemNotFound`, gefunden beim
+  ersten Test mit einem echten OneDrive). Der Inhalt wird jetzt über die Element-ID aus den Metadaten geladen
+  (`/me/drive/items/{id}/content`) statt ein zweites Mal über den Pfad; nur ohne brauchbare ID über den Pfad (D18a).
+
+### Geändert
+- Warnungen des Graph-Clients nennen die Art der Anfrage (z. B. `/me/drive/root:<path>`, `/me/drive/items/<id>/content`),
+  ohne Pfad, Element-ID oder Suchbegriff – damit lässt sich eingrenzen, welche Anfrage scheitert.
+
 ## [0.2.0] - 2026-12-01
 
 M3: lesender Zugriff vollständig, Konfigurationsdialog.
