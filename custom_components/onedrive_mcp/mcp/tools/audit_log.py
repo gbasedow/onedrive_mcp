@@ -32,8 +32,8 @@ INPUT_SCHEMA: Final[dict[str, Any]] = {
 
 DESCRIPTION: Final = (
     "Read the audit log of this OneDrive MCP server, newest first: time (UTC), tool, level, outcome, path, count, "
-    "Home Assistant user id and error code of every tool call. Never contains file contents. Also: items moved to the "
-    "recycle bin today and the daily delete limit (null = none)."
+    "Home Assistant user id and error code of every tool call. Never contains file contents. Also deleted_today (items "
+    "moved to the recycle bin today) and max_delete_per_day (daily delete limit, null = none)."
 )
 
 

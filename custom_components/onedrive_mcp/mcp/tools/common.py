@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import unicodedata
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any, Final
 from urllib.parse import unquote
 
@@ -50,17 +50,18 @@ LIMIT_SCHEMA: Final[dict[str, Any]] = {
 class ArgumentError(Exception):
     """Ungültiges Argument; ``message`` ist für Claude, ``code`` fürs Audit-Log."""
 
-    def __init__(self, message: str, *, code: str = "invalid_arguments", path: Any = None) -> None:
-        """Fehler mit Meldung, Code und ggf. dem (rohen) Pfad."""
+    def __init__(self, message: str, *, code: str = "invalid_arguments", path: Any = None, audit: Mapping[str, Any] | None = None) -> None:
+        """Fehler mit Meldung, Code, ggf. dem (rohen) Pfad und weiteren inhaltsfreien Fakten fürs Audit-Log."""
         super().__init__(message)
         self.message = message
         self.code = code
         self.path = path
+        self.audit: dict[str, Any] = dict(audit or {})
 
 
-def tool_error(message: str, *, code: str, path: Any = None) -> ToolResult:
-    """Fehlerergebnis mit inhaltsfreien Fakten fürs Audit-Log."""
-    facts: dict[str, Any] = {"outcome": "error", "error": code}
+def tool_error(message: str, *, code: str, path: Any = None, audit: Mapping[str, Any] | None = None) -> ToolResult:
+    """Fehlerergebnis mit inhaltsfreien Fakten fürs Audit-Log (``audit``: z. B. ``count`` oder ``target``, D37)."""
+    facts: dict[str, Any] = {**(audit or {}), "outcome": "error", "error": code}
     if path is not None:
         facts["path"] = path
     return ToolResult(content=[{"type": "text", "text": message}], is_error=True, audit=facts)

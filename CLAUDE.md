@@ -17,7 +17,8 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
 `docs/DECISIONS.md` (D1–D33), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **M5 abgeschlossen** (0.4.0, D30–D33; davor 0.3.1 mit Korrekturen D26a, D27a, D28, D29):
+Architektur siehe `SPEC.md`. Aktueller Stand: **M6 abgeschlossen** (0.5.0, D34–D37; davor 0.4.0 mit D30–D33 und 0.3.1 mit
+Korrekturen D26a, D27a, D28, D29):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
 - `http.py` + `auth.py` (Endpunkt), `mcp/protocol.py`, `mcp/registry.py`, Tools in `mcp/tools/`
@@ -27,10 +28,13 @@ Architektur siehe `SPEC.md`. Aktueller Stand: **M5 abgeschlossen** (0.4.0, D30�
   mit Zwei-Schritt-Ablauf und `confirm.py` (D27); Upload-Session im Graph-Client.
 - M5: `mcp/tools/delete.py` (`onedrive_delete`, nur Papierkorb, D30–D33), Tageszähler in `limits.py` (mit dem
   Audit-Log gespeichert); Bestätigungscodes optional an den Stand der Vorschau gebunden (D31).
+- M6: Zwei-Schritt-Ablauf in `mcp/tools/two_step.py` (D37); Audit-Ergänzungen; `hacs.json` auf die getestete
+  HA-Version (2026.10.4) mit CI-Abgleich, Kategorie im Manifest, nächtliche Prüfung (D34); README für Marketplace/HACS;
+  Releases legt der Nutzer von Hand an (`docs/RELEASE.md`, D35); v1-Umfang festgelegt (D36).
 
-Nächster Schritt: M6 laut `SPEC.md` Abschnitt 7 (README-Feinschliff, `hacs.json` an die Test-HA-Version angleichen,
-CI grün) – Vorgehen vorher mit dem Nutzer abstimmen. Vorgemerkt: `onedrive_restore` (Wiederherstellen aus dem
-Papierkorb über die Element-ID aus dem Audit-Log, D33).
+Nächster Schritt: M7 laut `SPEC.md` Abschnitt 7 – `onedrive_restore` (Wiederherstellen aus dem Papierkorb über die
+Element-ID aus dem Audit-Log, D33, D36); Vorgehen vorher mit dem Nutzer abstimmen. Danach legt der Nutzer das erste
+Release an (D35).
 
 ## 3. Arbeitsregeln
 
@@ -85,4 +89,7 @@ ruff check . && ruff format --check . && mypy custom_components/onedrive_mcp
 ```
 - Netzwerk ist in den Tests gesperrt; Microsoft-Endpunkte werden mit `aioclient_mock` beantwortet.
   Testwerte (Client-ID/-Secret, Tokens) sind Platzhalter, nie echte Zugangsdaten.
-- CI: `.github/workflows/tests.yml` (Ruff, Mypy, Pytest) und `validate.yml` (hassfest, HACS, Versions-Check).
+- CI: `.github/workflows/tests.yml` (Ruff, Mypy, Pytest, Abgleich `hacs.json` ↔ getestete HA-Version) und `validate.yml`
+  (hassfest, HACS, Versions-Check; auch nächtlich).
+- Pull Requests nach grüner CI selbst zusammenführen (Merge-Commit); bei roter CI nicht mergen, sondern korrigieren und
+  berichten. Releases legt der Nutzer an (D35).

@@ -1,6 +1,6 @@
 """``onedrive_delete`` (DELETE, M5): Datei oder Ordner in den OneDrive-Papierkorb legen.
 
-Standardmäßig aus (D10) und in zwei Schritten wie die ändernden Tools (D27, ``organize._two_step``):
+Standardmäßig aus (D10) und in zwei Schritten wie die ändernden Tools (D27, ``two_step.run_two_step``):
 
 * **Nur Papierkorb** (D30): ``DELETE /me/drive/items/{id}`` – das Element bleibt bei Microsoft wiederherstellbar.
   Endgültiges Löschen (``permanentDelete``) wird nicht angeboten.
@@ -37,7 +37,7 @@ from .common import (
     lookup_item,
     tool_error,
 )
-from .organize import TOKEN_SCHEMA, TWO_STEP, Plan, _id_url, _summary, _two_step
+from .two_step import TOKEN_SCHEMA, TWO_STEP, Plan, id_url, run_two_step, summary_with_path
 
 NAME: Final = "onedrive_delete"
 # eTag für If-Match, specialFolder/root für die Sperren.
@@ -124,7 +124,10 @@ def _protected(item: dict[str, Any], path: str) -> None:
 
 
 def _check_limit(context: ToolContext, path: str, count: int, *, complete: bool) -> dict[str, int] | None:
-    """Tageslimit (D32); gibt die Angaben für die Vorschau zurück (None ohne Limit) oder wirft ``daily_delete_limit``."""
+    """Tageslimit (D32); gibt die Angaben für die Vorschau zurück (None ohne Limit) oder wirft ``daily_delete_limit``.
+
+    Bei nicht vollständiger Zählung ist ``count`` eine Untergrenze (Ordner plus gezählte Elemente).
+    """
     limit = delete_limit(context.options())
     if limit == 0:
         return None
@@ -136,6 +139,7 @@ def _check_limit(context: ToolContext, path: str, count: int, *, complete: bool)
             f"({limit} items per day, {remaining} left today); delete its subfolders one by one or change the limit",
             code="daily_delete_limit",
             path=path,
+            audit={"count": count},  # D37: wie viele Elemente es gewesen wären
         )
     if count > remaining:
         raise ArgumentError(
@@ -143,6 +147,7 @@ def _check_limit(context: ToolContext, path: str, count: int, *, complete: bool)
             f"integration options allows only {remaining} more today (limit {limit})",
             code="daily_delete_limit",
             path=path,
+            audit={"count": count},  # D37: wie viele Elemente es gewesen wären
         )
     return {"limit": limit, "used_today": used, "remaining_after": remaining - count}
 
@@ -166,7 +171,7 @@ def build(context: ToolContext) -> Tool:
             item_id = item.get("id")
             if not isinstance(etag, str) or not etag or not isinstance(item_id, str):
                 raise GraphError("invalid_response", "Microsoft Graph returned an item without id or eTag")
-            url = _id_url(item)
+            url = id_url(item)
             summary = item_summary(item) or {}
             contents = await count_contents(context.graph, item_id) if isinstance(item.get("folder"), dict) else None
             count = 1 + (contents.items if contents is not None else 0)
@@ -203,13 +208,13 @@ def build(context: ToolContext) -> Tool:
                     if err.status is not None:  # Graph hat eindeutig abgelehnt: nichts gelöscht, Vormerkung zurück
                         context.deletes.add(-count)
                     raise
-                return {"deleted": _summary(item, path), "to": "recycle_bin", "count": count, "count_complete": complete}
+                return {"deleted": summary_with_path(item, path), "to": "recycle_bin", "count": count, "count_complete": complete}
 
             # D31: Der Code gilt nur für genau diesen Stand (gleiche ID, eTag und Zählung wie in der Vorschau).
             state = {"id": item_id, "etag": etag, "count": count, "complete": complete}
             return Plan(preview, execute, {"path": path, "count": count, "item_id": item_id}, state)
 
-        return await _two_step(context, NAME, arguments, {"path": path}, plan)
+        return await run_two_step(context, NAME, arguments, {"path": path}, plan)
 
     return Tool(
         name=NAME,
