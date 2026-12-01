@@ -21,7 +21,8 @@ from .pdfs import pdf_with_text
 
 MB = 1024 * 1024
 ITEM = f"{GRAPH_BASE_URL}/me/drive/root:/Docs/notiz.txt"
-CONTENT = f"{GRAPH_BASE_URL}/me/drive/root:/Docs/notiz.txt:/content"
+# Inhalt kommt über die Element-ID aus den Metadaten (D18a); alle Test-Metadaten tragen die ID "F1".
+CONTENT = f"{GRAPH_BASE_URL}/me/drive/items/F1/content"
 DOWNLOAD = "https://public.dm.files.1drv.com/y4mabc/notiz.txt"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
@@ -41,7 +42,8 @@ def _meta(name: str = "notiz.txt", size: int | None = 10, mime: str | None = "te
 
 
 def _urls(path: str) -> tuple[str, str]:
-    return str(item_url(path)), str(content_url(path))
+    """(Metadaten-URL des Pfads, Inhalts-URL über die ID)."""
+    return str(item_url(path)), CONTENT
 
 
 async def _call(entry: MockConfigEntry, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -306,3 +308,65 @@ async def test_invalid_arguments(
     assert result["isError"] is True
     assert fragment in result["content"][0]["text"]
     assert aioclient_mock.call_count == 0
+
+
+async def test_content_by_id_not_by_path(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Der Inhalt wird über die Element-ID geladen, nicht ein zweites Mal über den Pfad (0.2.1)."""
+    item = str(item_url("/Erste Schritte mit OneDrive.pdf"))
+    by_id = f"{GRAPH_BASE_URL}/me/drive/items/ED948E2F00891E58!102/content"
+    data = pdf_with_text("Willkommen")
+    aioclient_mock.get(
+        item, json=_meta(name="Erste Schritte mit OneDrive.pdf", size=len(data), mime="application/pdf", id="ED948E2F00891E58!102")
+    )
+    aioclient_mock.get(by_id, content=data)
+
+    meta, blocks = _parts(await _call(loaded_entry, {"path": "/Erste Schritte mit OneDrive.pdf"}))
+
+    assert meta["content"] == "included"
+    assert "Willkommen" in blocks[0]["text"]
+    requested = [str(call[1]).split("?")[0] for call in aioclient_mock.mock_calls]
+    assert requested == [item, by_id]
+    assert str(content_url("/Erste Schritte mit OneDrive.pdf")) not in requested
+
+
+@pytest.mark.parametrize("item_id", [None, "../evil", "a/b", ""])
+async def test_content_falls_back_to_path_without_usable_id(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, item_id: str | None
+) -> None:
+    """Fehlt die ID oder hat sie ein unerwartetes Format, wird der Inhalt über den Pfad geladen."""
+    raw = _meta()
+    if item_id is None:
+        del raw["id"]
+    else:
+        raw["id"] = item_id
+    aioclient_mock.get(ITEM, json=raw)
+    aioclient_mock.get(str(content_url("/Docs/notiz.txt")), content=b"hallo")
+
+    _meta_out, blocks = _parts(await _call(loaded_entry, {"path": "/Docs/notiz.txt"}))
+
+    assert blocks == [{"type": "text", "text": "hallo"}]
+
+
+@pytest.mark.parametrize(
+    ("failing", "kind"),
+    [("item", "/me/drive/root:<path> "), ("content", "/me/drive/items/<id>/content ")],
+)
+async def test_log_names_the_failing_request_without_path(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, caplog: pytest.LogCaptureFixture, failing: str, kind: str
+) -> None:
+    """Das Log zeigt, welche Anfrage scheitert (Metadaten oder Inhalt), aber weder Pfad noch ID."""
+    if failing == "item":
+        aioclient_mock.get(ITEM, status=HTTPStatus.NOT_FOUND, json={"error": {"code": "itemNotFound"}})
+    else:
+        aioclient_mock.get(ITEM, json=_meta())
+        aioclient_mock.get(CONTENT, status=HTTPStatus.NOT_FOUND, json={"error": {"code": "itemNotFound"}})
+
+    result = await _call(loaded_entry, {"path": "/Docs/notiz.txt"})
+
+    assert result["isError"] is True
+    assert f"antwortete auf {kind}mit HTTP 404 (itemNotFound)" in caplog.text
+    assert "notiz" not in caplog.text
+    assert "Docs" not in caplog.text
+    assert "F1" not in caplog.text
