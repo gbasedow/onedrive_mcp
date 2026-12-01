@@ -69,7 +69,8 @@
           "max_upload_mb": "Maximum upload size",
           "create_missing_folders": "Create missing parent folders",
           "confirm_ttl_minutes": "Confirmation code valid for",
-          "tools_without_confirmation": "Tools without confirmation code"
+          "tools_without_confirmation": "Tools without confirmation code",
+          "max_delete_per_day": "Daily delete limit (items)"
         },
         "data_description": {
           "allowed_user": "Only this user's access tokens may use the endpoint. A change applies at once and is recorded in the audit log.",
@@ -80,7 +81,8 @@
           "max_upload_mb": "Largest file Claude may upload (1 to 50 MB).",
           "create_missing_folders": "When creating a folder or uploading a file, create missing parent folders. The preview lists every new folder.",
           "confirm_ttl_minutes": "Minutes from the preview until the code expires (1 to 30). Codes also expire when Home Assistant restarts.",
-          "tools_without_confirmation": "These tools run at the first call, without preview and confirmation code. Risk: a single misguided instruction changes your OneDrive at once."
+          "tools_without_confirmation": "These tools run at the first call, without preview and confirmation code. Risk: a single misguided instruction changes your OneDrive at once.",
+          "max_delete_per_day": "onedrive_delete moves at most this many items per calendar day to the recycle bin; a folder counts with everything in it. 0 = no limit (default). Risk without a limit: a misguided model can, over many calls (each with preview and code), move large parts of the OneDrive to the recycle bin – reversible as long as the recycle bin keeps them."
         },
         "description": "**Connection URL:** `{url}`\n\n**claude.ai:** Add a custom connector with this URL and sign in as the allowed Home Assistant user.\n\n**Claude Code:** As the allowed user, create a long-lived access token (Profile > Security), then run:\n\n`{claude_code}`\n\nAll settings take effect immediately.",
         "title": "MCP access and tools"

@@ -69,7 +69,8 @@
           "max_upload_mb": "Maximale Upload-Größe",
           "create_missing_folders": "Fehlende Zwischenordner anlegen",
           "confirm_ttl_minutes": "Bestätigungscode gültig für",
-          "tools_without_confirmation": "Tools ohne Bestätigungscode"
+          "tools_without_confirmation": "Tools ohne Bestätigungscode",
+          "max_delete_per_day": "Tageslimit fürs Löschen (Elemente)"
         },
         "data_description": {
           "allowed_user": "Nur die Zugriffstokens dieses Benutzers dürfen den Endpunkt nutzen. Ein Wechsel wirkt sofort und wird im Audit-Log vermerkt.",
@@ -80,7 +81,8 @@
           "max_upload_mb": "Größte Datei, die Claude hochladen darf (1 bis 50 MB).",
           "create_missing_folders": "Beim Anlegen eines Ordners oder Hochladen einer Datei fehlende übergeordnete Ordner anlegen. Die Vorschau listet jeden neuen Ordner auf.",
           "confirm_ttl_minutes": "Minuten von der Vorschau bis zum Ablauf des Codes (1 bis 30). Codes verfallen außerdem bei einem Neustart von Home Assistant.",
-          "tools_without_confirmation": "Diese Tools führen schon beim ersten Aufruf aus, ohne Vorschau und Bestätigungscode. Risiko: Eine einzige fehlgeleitete Anweisung verändert dein OneDrive sofort."
+          "tools_without_confirmation": "Diese Tools führen schon beim ersten Aufruf aus, ohne Vorschau und Bestätigungscode. Risiko: Eine einzige fehlgeleitete Anweisung verändert dein OneDrive sofort.",
+          "max_delete_per_day": "Höchstens so viele Elemente legt onedrive_delete je Kalendertag in den Papierkorb; ein Ordner zählt mit seinem gesamten Inhalt. 0 = ohne Limit (Standard). Risiko ohne Limit: Ein fehlgeleitetes Modell kann über viele Aufrufe (je mit Vorschau und Code) große Teile des OneDrive in den Papierkorb legen – umkehrbar, solange der Papierkorb sie behält."
         },
         "description": "**Verbindungs-URL:** `{url}`\n\n**claude.ai:** Benutzerdefinierten Connector mit dieser URL anlegen und als erlaubter Home-Assistant-Benutzer anmelden.\n\n**Claude Code:** Als erlaubter Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), dann ausführen:\n\n`{claude_code}`\n\nAlle Einstellungen wirken sofort.",
         "title": "MCP-Zugriff und Tools"

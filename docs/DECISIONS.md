@@ -207,3 +207,39 @@ Filter verwirft. Beide Felder fehlen, wenn sie nicht zutreffen bzw. unbrauchbar 
 Der Job `hacs` in `validate.yml` läuft wie bei gmx_mail_mcp, sofern das Repo öffentlich ist
 (`if: !github.event.repository.private`), mit `ignore: brands` (nicht in home-assistant/brands eingetragen). Wahl des
 Nutzers: schon mit 0.3.1 statt erst mit M6.
+
+## D30 – `onedrive_delete`: nur Papierkorb, Sperren (M5)
+`onedrive_delete(path, confirm_token)`, Stufe DELETE, standardmäßig aus, bestätigungspflichtig (reiht sich in Tool-
+Schalter und Ausnahmen ein, D17). Gelöscht wird über `DELETE /me/drive/items/{id}` – laut Microsoft-Doku landet das
+Element im Papierkorb („moves the items to the recycle bin instead of permanently deleting the item“) und bleibt
+wiederherstellbar. `permanentDelete` wird nicht angeboten (Wahl des Nutzers). Gesperrt sind die Wurzel (Pfad `/` oder
+Facette `root`) und Microsofts Spezialordner selbst (Facette `specialFolder`); Dateien darin bleiben löschbar
+(Wahl des Nutzers). Das Element wird wie bei Verschieben/Umbenennen mit dem Rückfall aus D22 gesucht und über seine
+ID gelöscht. Graph 412 → `changed`, 423 → `locked`.
+
+## D31 – Ordner mit Inhalt, Vorschau, Bindung an den Stand (M5)
+Ordner werden samt Inhalt in den Papierkorb gelegt (Wahl des Nutzers). Die Vorschau zählt den Inhalt per Breitensuche
+über die Element-IDs: Dateien, Ordner, die ersten 20 Namen (relativ zum Ordner); leere Ordner (`childCount` 0) werden
+nicht abgefragt. Gezählt wird höchstens bis 1000 Elemente bzw. 200 aufgelistete Ordner (Graph-Anfragen, Zeitlimit),
+darüber `count_complete: false`. Der Bestätigungscode wird zusätzlich an den Stand der Vorschau gebunden
+(`ConfirmTokens.issue(..., state)`: Element-ID, eTag, Anzahl, vollständig ja/nein); ergibt der Plan bei der
+Bestätigung einen anderen Stand, meldet das Tool `changed_since_preview`, ohne den Code zu verbrauchen. Zwischen Plan
+und Löschen schützt `If-Match` mit dem eTag. Die Vorprüfung des Codes vor dem Plan (D27a) bleibt; der Stand kann
+erst nach dem Plan verglichen werden.
+
+## D32 – Tageslimit fürs Löschen (M5)
+Option `max_delete_per_day`, 0 = ohne Limit (Standard, wie gmx_mail_mcp D39), sonst bis 100 000. Gezählt wird jedes
+Element: eine Datei 1, ein Ordner 1 plus sein Inhalt (Wahl des Nutzers). Ist ein Limit gesetzt und der Inhalt nicht
+vollständig gezählt, wird abgelehnt. Geprüft wird in der Vorschau (kein Code bei Überschreitung) und bei der
+Bestätigung; unmittelbar vor dem Löschaufruf wird die Zahl vorgemerkt, damit gleichzeitige Aufrufe das Limit nicht
+gemeinsam überschreiten. Lehnt Graph eindeutig ab (HTTP-Fehler), wird die Vormerkung zurückgenommen; bei unbekanntem
+Ausgang (Verbindungsfehler) bleibt sie. Der Zähler gilt je lokalem Kalendertag (Zeitzone von HA), zählt auch ohne
+Limit und wird mit dem Audit-Log in `.storage` gespeichert (übersteht Neustarts).
+**Risiko ohne Limit:** Ein fehlgeleitetes Modell kann über viele Aufrufe (je mit Vorschau und Code) große Teile des
+OneDrive in den Papierkorb legen – umkehrbar, solange der Papierkorb sie behält.
+
+## D33 – Audit-Log beim Löschen (M5)
+Einträge von `onedrive_delete` nennen Pfad, Anzahl (wie fürs Tageslimit) und die Element-ID (`item_id`), damit ein
+späteres Wiederherstellen möglich ist (`POST /me/drive/items/{id}/restore`, laut Microsoft nur bei OneDrive
+Personal; vorgemerkt, nicht Teil von M5). `onedrive_get_audit_log` nennt zusätzlich `deleted_today` und
+`max_delete_per_day` (null = ohne).

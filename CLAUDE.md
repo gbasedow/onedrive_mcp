@@ -16,8 +16,8 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 ## 2. Herkunft und Stand
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
-`docs/DECISIONS.md` (D1–D29), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **M4 abgeschlossen** (0.3.1 mit Korrekturen D26a, D27a, D28, D29; davor M3 mit D18a, D19a, D22):
+`docs/DECISIONS.md` (D1–D33), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
+Architektur siehe `SPEC.md`. Aktueller Stand: **M5 abgeschlossen** (0.4.0, D30–D33; davor 0.3.1 mit Korrekturen D26a, D27a, D28, D29):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
 - `http.py` + `auth.py` (Endpunkt), `mcp/protocol.py`, `mcp/registry.py`, Tools in `mcp/tools/`
@@ -25,11 +25,12 @@ Architektur siehe `SPEC.md`. Aktueller Stand: **M4 abgeschlossen** (0.3.1 mit Ko
   Bausteine in `common.py`), `client/graph.py` (D16, D18), `extract.py` (Text/Bild/PDF), `audit.py` + `storage.py`.
 - M4: `mcp/tools/organize.py` (`onedrive_create_folder`, `onedrive_upload`, `onedrive_move`, `onedrive_rename`, D23–D26)
   mit Zwei-Schritt-Ablauf und `confirm.py` (D27); Upload-Session im Graph-Client.
-- Noch nicht: `onedrive_delete` (M5).
+- M5: `mcp/tools/delete.py` (`onedrive_delete`, nur Papierkorb, D30–D33), Tageszähler in `limits.py` (mit dem
+  Audit-Log gespeichert); Bestätigungscodes optional an den Stand der Vorschau gebunden (D31).
 
-Nächster Schritt: M5 laut `SPEC.md` Abschnitt 7 – mit dem Nutzer abgestimmt (Dezember 2026): nur Papierkorb, Ordner
-mit Inhalt erlaubt (Vorschau rekursiv gezählt bis 1000, erste 20 Namen), Wurzel und Spezialordner selbst gesperrt,
-Tageslimit als Option (Standard 0 = ohne, gezählt wird jedes Element).
+Nächster Schritt: M6 laut `SPEC.md` Abschnitt 7 (README-Feinschliff, `hacs.json` an die Test-HA-Version angleichen,
+CI grün) – Vorgehen vorher mit dem Nutzer abstimmen. Vorgemerkt: `onedrive_restore` (Wiederherstellen aus dem
+Papierkorb über die Element-ID aus dem Audit-Log, D33).
 
 ## 3. Arbeitsregeln
 

@@ -49,6 +49,7 @@ from .const import (
     CONF_CREATE_MISSING_FOLDERS,
     CONF_ENABLED_TOOLS,
     CONF_KNOWN_TOOLS,
+    CONF_MAX_DELETE_PER_DAY,
     CONF_MAX_FILE_MB,
     CONF_MAX_TEXT_MB,
     CONF_MAX_UPLOAD_MB,
@@ -65,10 +66,12 @@ from .const import (
     DOMAIN,
     GRAPH_BASE_URL,
     GRAPH_TIMEOUT_S,
+    MAX_DELETE_PER_DAY_LIMIT,
     MAX_FILE_MB,
     MIN_LIMIT_MB,
     OAUTH2_SCOPES,
 )
+from .limits import delete_limit
 from .mcp.registry import CONFIRMABLE_TOOLS, TOOL_NAMES, TOOL_SPECS, enabled_tool_names
 
 _LOGGER = logging.getLogger(__name__)
@@ -240,13 +243,17 @@ def _options_schema(users: list[tuple[str, str]]) -> probatio.Schema:
             probatio.Optional(CONF_TOOLS_WITHOUT_CONFIRMATION): SelectSelector(
                 SelectSelectorConfig(options=confirm_options, multiple=True, mode=SelectSelectorMode.LIST)
             ),
+            # M5 (D32): Elemente je Tag, 0 = ohne Limit.
+            probatio.Required(CONF_MAX_DELETE_PER_DAY): NumberSelector(
+                NumberSelectorConfig(min=0, max=MAX_DELETE_PER_DAY_LIMIT, step=1, mode=NumberSelectorMode.BOX)
+            ),
         }
     )
 
 
 class OneDriveMcpOptionsFlow(OptionsFlow):
-    """Konfigurationsdialog (D17, D20, D21, D23–D27): Tool-Schalter, Aufbewahrung, Größenlimits, erlaubter Benutzer,
-    Upload-Grenze, Zwischenordner, Gültigkeit und Ausnahmen des Bestätigungscodes.
+    """Konfigurationsdialog (D17, D20, D21, D23–D27, D32): Tool-Schalter, Aufbewahrung, Größenlimits, erlaubter Benutzer,
+    Upload-Grenze, Zwischenordner, Gültigkeit und Ausnahmen des Bestätigungscodes, Tageslimit fürs Löschen.
 
     Zeigt außerdem Verbindungs-URL und Claude-Code-Befehl. Alle Einstellungen wirken ohne Neuladen: Tools, Limits und
     Aufbewahrung werden je Aufruf gelesen, der erlaubte Benutzer je Anfrage aus den Entry-Daten.
@@ -273,6 +280,7 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             CONF_CREATE_MISSING_FOLDERS: entry.options.get(CONF_CREATE_MISSING_FOLDERS, DEFAULT_CREATE_MISSING_FOLDERS),
             CONF_CONFIRM_TTL_MIN: entry.options.get(CONF_CONFIRM_TTL_MIN, DEFAULT_CONFIRM_TTL_MIN),
             CONF_TOOLS_WITHOUT_CONFIRMATION: list(entry.options.get(CONF_TOOLS_WITHOUT_CONFIRMATION, [])),
+            CONF_MAX_DELETE_PER_DAY: delete_limit(entry.options),
         }
         url = connection_url(self.hass, entry.entry_id)
         return self.async_show_form(
@@ -298,6 +306,7 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             (CONF_MAX_FILE_MB, MIN_LIMIT_MB, MAX_FILE_MB),
             (CONF_MAX_UPLOAD_MB, MIN_LIMIT_MB, MAX_FILE_MB),
             (CONF_CONFIRM_TTL_MIN, CONFIRM_TTL_MIN_MIN, CONFIRM_TTL_MAX_MIN),
+            (CONF_MAX_DELETE_PER_DAY, 0, MAX_DELETE_PER_DAY_LIMIT),
         ):
             if (number := _int_in_range(user_input.get(key), minimum, maximum)) is None:
                 errors[key] = "out_of_range"

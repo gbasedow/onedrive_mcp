@@ -60,6 +60,9 @@ _ERRORS: Final[dict[int, tuple[str, str]]] = {
     HTTPStatus.CONFLICT: ("conflict", "An item with this name already exists in the target folder"),
     HTTPStatus.INSUFFICIENT_STORAGE: ("insufficient_storage", "OneDrive has not enough free space"),
     HTTPStatus.REQUEST_ENTITY_TOO_LARGE: ("too_large", "OneDrive rejected the file as too large"),
+    # If-Match (eTag) passt nicht mehr: Das Element wurde seit dem Lesen geändert (M5, D30).
+    HTTPStatus.PRECONDITION_FAILED: ("changed", "The item was changed in OneDrive in the meantime; nothing was done"),
+    HTTPStatus.LOCKED: ("locked", "The item is locked in OneDrive (for example open for editing)"),
 }
 
 type Sleep = Callable[[float], Awaitable[None]]
@@ -150,6 +153,13 @@ def item_by_id_url(item_id: str) -> URL | None:
     if not _ITEM_ID_RE.fullmatch(item_id):
         return None
     return _url(f"/me/drive/items/{quote(item_id, safe='!')}")
+
+
+def children_by_id_url(item_id: str) -> URL | None:
+    """Inhalt eines Ordners über seine ID (M5); None, wenn die ID nicht dem erwarteten Format entspricht."""
+    if not _ITEM_ID_RE.fullmatch(item_id):
+        return None
+    return _url(f"/me/drive/items/{quote(item_id, safe='!')}/children")
 
 
 def item_content_url(item_id: str) -> URL | None:
@@ -245,6 +255,15 @@ class GraphClient:
         if not isinstance(answer.body, dict):
             raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=answer.status)
         return answer.body
+
+    async def delete(self, url: URL, *, if_match: str) -> None:
+        """DELETE eines Elements (M5, D30): legt es in den OneDrive-Papierkorb.
+
+        ``If-Match`` mit dem eTag aus dem Plan: Hat sich das Element seither geändert, antwortet Graph 412 und löscht
+        nichts (``GraphError("changed")``).
+        """
+        # Erfolg ist laut Doku 204; ``_execute`` gibt nur 2xx zurück, jede davon heißt: gelöscht.
+        await self._execute("DELETE", url, None, headers={"If-Match": if_match})
 
     async def put_content(self, url: URL, data: bytes, params: Mapping[str, str] | None = None) -> dict[str, Any]:
         """Einfacher Upload (bis 4 MB, D23): Bytes per PUT an ``…/content``; Antwort: das DriveItem."""

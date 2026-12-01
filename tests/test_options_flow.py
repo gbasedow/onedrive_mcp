@@ -17,6 +17,7 @@ from custom_components.onedrive_mcp.const import (
     CONF_CREATE_MISSING_FOLDERS,
     CONF_ENABLED_TOOLS,
     CONF_KNOWN_TOOLS,
+    CONF_MAX_DELETE_PER_DAY,
     CONF_MAX_FILE_MB,
     CONF_MAX_TEXT_MB,
     CONF_MAX_UPLOAD_MB,
@@ -29,7 +30,8 @@ from .conftest import MakeToken, bearer, rpc
 
 READ_TOOLS = ["onedrive_list", "onedrive_search", "onedrive_download", "onedrive_get_audit_log"]
 ORGANIZE_TOOLS = ["onedrive_create_folder", "onedrive_upload", "onedrive_move", "onedrive_rename"]
-ALL_TOOLS = READ_TOOLS + ORGANIZE_TOOLS
+DELETE_TOOLS = ["onedrive_delete"]
+ALL_TOOLS = READ_TOOLS + ORGANIZE_TOOLS + DELETE_TOOLS
 
 
 def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
@@ -43,6 +45,7 @@ def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
         CONF_CREATE_MISSING_FOLDERS: False,
         CONF_CONFIRM_TTL_MIN: 10,
         CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_rename"],
+        CONF_MAX_DELETE_PER_DAY: 25,
     }
     values.update(overrides)
     return values
@@ -79,6 +82,7 @@ async def test_shows_connection_info_and_defaults(hass: HomeAssistant, loaded_en
         CONF_CREATE_MISSING_FOLDERS: True,
         CONF_CONFIRM_TTL_MIN: 5,
         CONF_TOOLS_WITHOUT_CONFIRMATION: [],  # Bestätigung überall an (D8)
+        CONF_MAX_DELETE_PER_DAY: 0,  # ohne Tageslimit (D32)
     }
 
 
@@ -100,6 +104,7 @@ async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
         CONF_CREATE_MISSING_FOLDERS: False,
         CONF_CONFIRM_TTL_MIN: 10,
         CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_rename"],
+        CONF_MAX_DELETE_PER_DAY: 25,
     }
     assert loaded_entry.data[CONF_ALLOWED_USER] == mcp_user.id
     assert not loaded_entry.runtime_data.audit.audit.latest(5)  # kein Benutzerwechsel, kein Vermerk
@@ -122,6 +127,9 @@ async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
         # Nur ändernde Tools können von der Bestätigung ausgenommen werden.
         ({CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_list"]}, CONF_TOOLS_WITHOUT_CONFIRMATION, "invalid_tools"),
         ({CONF_CREATE_MISSING_FOLDERS: "ja"}, CONF_CREATE_MISSING_FOLDERS, "invalid_value"),
+        ({CONF_MAX_DELETE_PER_DAY: -1}, CONF_MAX_DELETE_PER_DAY, "out_of_range"),
+        ({CONF_MAX_DELETE_PER_DAY: 100_001}, CONF_MAX_DELETE_PER_DAY, "out_of_range"),
+        ({CONF_MAX_DELETE_PER_DAY: 2.5}, CONF_MAX_DELETE_PER_DAY, "out_of_range"),
     ],
 )
 async def test_invalid_input(

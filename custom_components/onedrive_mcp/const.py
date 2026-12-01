@@ -59,6 +59,11 @@ PDF_MAX_CHARS: Final = 2_000_000
 # onedrive_get_audit_log (D20)
 AUDIT_LOG_DEFAULT_LIMIT: Final = 50
 AUDIT_LOG_MAX_LIMIT: Final = 500
+# onedrive_delete (M5, D30–D33): Ordnerinhalt für die Vorschau höchstens so weit zählen, höchstens so viele Ordner
+# auflisten (Graph-Anfragen), höchstens so viele Namen zeigen.
+DELETE_COUNT_MAX_ITEMS: Final = 1000
+DELETE_COUNT_MAX_LISTINGS: Final = 200
+DELETE_PREVIEW_NAMES: Final = 20
 
 # --------------------------------------------------------------------------- entry data / options
 
@@ -81,6 +86,10 @@ DEFAULT_CREATE_MISSING_FOLDERS: Final = True
 # Größte Datei für onedrive_upload (D23): Standard 10 MB, einstellbar 1–50 MB.
 CONF_MAX_UPLOAD_MB: Final = "max_upload_mb"
 DEFAULT_MAX_UPLOAD_MB: Final = 10
+# Tageslimit für onedrive_delete (D32): Elemente je lokalem Kalendertag; 0 = ohne Limit (Standard).
+CONF_MAX_DELETE_PER_DAY: Final = "max_delete_per_day"
+DEFAULT_MAX_DELETE_PER_DAY: Final = 0
+MAX_DELETE_PER_DAY_LIMIT: Final = 100_000
 CONF_AUDIT_RETENTION_DAYS: Final = "audit_retention_days"
 
 AUDIT_RETENTION_MIN_DAYS: Final = 1
