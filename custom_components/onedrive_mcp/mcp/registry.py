@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from ..audit import AuditLog
 from ..confirm import ConfirmTokens
 from ..const import CONF_ENABLED_TOOLS, CONF_TOOLS_WITHOUT_CONFIRMATION, Permission
+from ..limits import DeleteCounter
 from .protocol import REQUEST_USER, Tool, ToolResult
 
 if TYPE_CHECKING:
@@ -43,6 +44,8 @@ class ToolContext:
     executor: Executor = _run_inline
     # Bestätigungscodes (D27); Schlüssel nur im Speicher.
     tokens: ConfirmTokens = field(default_factory=ConfirmTokens)
+    # Zähler des Tageslimits für onedrive_delete (D32); in HA mit dem Audit-Log gespeichert.
+    deletes: DeleteCounter = field(default_factory=DeleteCounter)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,9 +68,9 @@ def skips_confirmation(options: Mapping[str, Any], name: str) -> bool:
 
 def _specs() -> tuple[ToolSpec, ...]:
     # Hier importiert: die Tool-Module importieren ToolContext/ToolSpec aus diesem Modul.
-    from .tools import audit_log, download, list_folder, organize, search  # noqa: PLC0415
+    from .tools import audit_log, delete, download, list_folder, organize, search  # noqa: PLC0415
 
-    return (list_folder.SPEC, search.SPEC, download.SPEC, audit_log.SPEC, *organize.SPECS)
+    return (list_folder.SPEC, search.SPEC, download.SPEC, audit_log.SPEC, *organize.SPECS, delete.SPEC)
 
 
 TOOL_SPECS: tuple[ToolSpec, ...] = _specs()
@@ -108,6 +111,7 @@ def _audited(tool: Tool, audit: AuditLog) -> Tool:
                 target=facts.get("target"),
                 replaced=facts.get("replaced"),
                 raw_count=facts.get("raw_count"),
+                item_id=facts.get("item_id"),
             )
         except Exception:
             _LOGGER.exception("Audit-Eintrag für %s konnte nicht geschrieben werden", tool.name)  # Aufruf läuft weiter

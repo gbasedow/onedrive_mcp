@@ -57,6 +57,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) 
         ToolContext(
             graph=graph,
             audit=audit.audit,
+            deletes=audit.deletes,
             options=lambda: entry.options,
             executor=hass.async_add_executor_job,
             # Gültigkeit je ausgestelltem Code aus den Optionen (D27); Schlüssel nur im Speicher dieses Entries.

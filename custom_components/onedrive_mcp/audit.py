@@ -23,6 +23,7 @@ from .const import DEFAULT_AUDIT_RETENTION_DAYS
 MAX_ENTRIES: Final = 5000
 MAX_PATH_CHARS: Final = 400
 MAX_ERROR_CHARS: Final = 64
+MAX_ITEM_ID_CHARS: Final = 200
 _SECONDS_PER_DAY: Final = 86_400
 
 
@@ -78,6 +79,7 @@ class AuditLog:
         target: Any = None,
         replaced: Any = None,
         raw_count: Any = None,
+        item_id: Any = None,
     ) -> dict[str, Any]:
         """Einen Eintrag speichern. Nur Werte passenden Typs werden übernommen."""
         entry: dict[str, Any] = {
@@ -101,6 +103,8 @@ class AuditLog:
             entry["replaced"] = True  # Upload ersetzt eine vorhandene Datei (D28)
         if isinstance(raw_count, int) and not isinstance(raw_count, bool) and raw_count >= 0:
             entry["raw_count"] = raw_count  # Suche: von Graph gelieferte Einträge vor dem Filtern (D28)
+        if isinstance(item_id, str) and item_id:
+            entry["item_id"] = clean_text(item_id, MAX_ITEM_ID_CHARS)  # gelöschtes Element, z. B. zum Wiederherstellen (D33)
         self._entries.append(entry)
         self._prune()
         self.on_change()

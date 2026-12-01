@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import Any, Final
 
 from ...const import AUDIT_LOG_DEFAULT_LIMIT, AUDIT_LOG_MAX_LIMIT, CONF_AUDIT_RETENTION_DAYS, DEFAULT_AUDIT_RETENTION_DAYS, Permission
+from ...limits import delete_limit
 from ..protocol import Tool, ToolResult
 from ..registry import ToolContext, ToolSpec
 from .common import ArgumentError, check_keys, get_int, json_result, tool_error
@@ -31,7 +32,8 @@ INPUT_SCHEMA: Final[dict[str, Any]] = {
 
 DESCRIPTION: Final = (
     "Read the audit log of this OneDrive MCP server, newest first: time (UTC), tool, level, outcome, path, count, "
-    "Home Assistant user id and error code of every tool call. Never contains file contents."
+    "Home Assistant user id and error code of every tool call. Never contains file contents. Also: items moved to the "
+    "recycle bin today and the daily delete limit (null = none)."
 )
 
 
@@ -46,8 +48,17 @@ def build(context: ToolContext) -> Tool:
             return tool_error(err.message, code=err.code)
         entries = context.audit.latest(limit)
         retention = context.options().get(CONF_AUDIT_RETENTION_DAYS, DEFAULT_AUDIT_RETENTION_DAYS)
+        limit_per_day = delete_limit(context.options())
         return json_result(
-            {"count": len(entries), "total": len(context.audit), "retention_days": retention, "entries": entries},
+            {
+                "count": len(entries),
+                "total": len(context.audit),
+                "retention_days": retention,
+                # D32: heute gelöschte Elemente und Tageslimit (None = ohne)
+                "deleted_today": context.deletes.used(),
+                "max_delete_per_day": limit_per_day or None,
+                "entries": entries,
+            },
             audit={"count": len(entries)},
         )
 

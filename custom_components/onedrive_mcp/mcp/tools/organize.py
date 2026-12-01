@@ -29,7 +29,7 @@ from ...client.graph import (
     normalize_path,
     upload_session_url,
 )
-from ...confirm import InvalidTokenError
+from ...confirm import InvalidTokenError, StateChangedError
 from ...const import (
     CONF_CREATE_MISSING_FOLDERS,
     CONF_MAX_UPLOAD_MB,
@@ -77,6 +77,10 @@ TWO_STEP: Final = (
 INVALID_CODE_MESSAGE: Final = (
     "The confirm_token is invalid, expired, already used or for other arguments; call again without it for a new preview."
 )
+CHANGED_MESSAGE: Final = (
+    "The item changed since the preview (for example its content or the number of items in it); nothing was done. "
+    "Call again without confirm_token for a new preview."
+)
 
 
 @dataclass(slots=True)
@@ -86,6 +90,8 @@ class Plan:
     preview: dict[str, Any]
     execute: Callable[[], Awaitable[dict[str, Any]]]
     audit: dict[str, Any] = field(default_factory=dict)
+    # Stand, den die Vorschau zeigt (D31); der Code gilt nur, solange der Plan bei der Bestätigung denselben ergibt.
+    state: Any = None
 
 
 def _token(arguments: dict[str, Any]) -> str | None:
@@ -106,6 +112,16 @@ def _checked_token(context: ToolContext, name: str, arguments: dict[str, Any], p
         except InvalidTokenError as err:
             raise ArgumentError(INVALID_CODE_MESSAGE, code="confirm_token_invalid", path=params.get("path")) from err
     return token
+
+
+def _consume(context: ToolContext, name: str, token: str, params: dict[str, Any], plan: Plan) -> None:
+    """Code nach dem Plan verbrauchen; anderer Stand als in der Vorschau -> ``changed_since_preview`` (D31)."""
+    try:
+        context.tokens.consume(token, name, params, plan.state)
+    except StateChangedError as err:
+        raise ArgumentError(CHANGED_MESSAGE, code="changed_since_preview", path=plan.audit.get("path")) from err
+    except InvalidTokenError as err:
+        raise ArgumentError(INVALID_CODE_MESSAGE, code="confirm_token_invalid", path=plan.audit.get("path")) from err
 
 
 async def _two_step(
@@ -131,17 +147,14 @@ async def _two_step(
         return tool_error(err.message, code=err.code, path=params.get("path"))
 
     if not skip and token is None:
-        payload = {"preview": plan.preview, "confirm_token": context.tokens.issue(name, params), "expires_in_seconds": context.tokens.ttl}
+        token = context.tokens.issue(name, params, plan.state)
+        payload = {"preview": plan.preview, "confirm_token": token, "expires_in_seconds": context.tokens.ttl}
         return json_result(payload, audit={**plan.audit, "outcome": "preview"})
-    if not skip:
-        try:
-            context.tokens.consume(token or "", name, params)
-        except InvalidTokenError:
-            return tool_error(INVALID_CODE_MESSAGE, code="confirm_token_invalid", path=plan.audit.get("path"))
-
     try:
+        if not skip:
+            _consume(context, name, token or "", params, plan)
         result = await plan.execute()
-    except GraphError as err:
+    except (ArgumentError, GraphError) as err:
         return tool_error(err.message, code=err.code, path=plan.audit.get("path"))
     confirmation = "skipped" if skip else "code"
     return json_result(

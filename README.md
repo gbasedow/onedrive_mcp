@@ -52,7 +52,7 @@ getrennter OAuth2-Authentifizierung – in Microsoft-Graph-Aufrufe gegen OneDriv
 | `onedrive_create_folder`  | Ändern   | Ordner anlegen                             | ab 0.3.0 |
 | `onedrive_move`           | Ändern   | Datei/Ordner verschieben                   | ab 0.3.0 |
 | `onedrive_rename`         | Ändern   | Datei/Ordner umbenennen                    | ab 0.3.0 |
-| `onedrive_delete`         | Löschen  | Datei/Ordner löschen                       | geplant |
+| `onedrive_delete`         | Löschen  | Datei/Ordner in den Papierkorb legen       | ab 0.4.0 |
 | `onedrive_get_audit_log`  | Lesen    | Audit-Log abrufen                          | ab 0.2.0 |
 
 `onedrive_list(path="/", limit=100)`: `path` ab der OneDrive-Wurzel (z. B.
@@ -93,6 +93,14 @@ einen eindeutigen Treffer.
 
 Fehlende Zwischenordner legen `onedrive_create_folder` und `onedrive_upload` an,
 solange die Option dafür eingeschaltet ist (Standard).
+
+`onedrive_delete(path)` legt eine Datei oder einen Ordner samt Inhalt in den
+OneDrive-Papierkorb (wiederherstellbar über OneDrive); endgültiges Löschen gibt
+es nicht. Die Vorschau nennt bei Ordnern die Zahl der Dateien und Ordner über
+alle Ebenen (gezählt bis 1000), die Gesamtgröße und die ersten 20 Namen. Die
+OneDrive-Wurzel und Microsofts Spezialordner (Dokumente, Bilder, …) selbst sind
+gesperrt. Ändert sich das Element nach der Vorschau, wird nicht gelöscht. Ein
+Tageslimit lässt sich im Konfigurationsdialog einstellen.
 
 **Zwei Schritte mit Bestätigungscode:** Der erste Aufruf ändert nichts, sondern
 liefert eine Vorschau und einen Code. Claude soll dich fragen und erst dann mit
@@ -189,8 +197,10 @@ Verbindungsdaten und bietet (alles wirkt sofort, ohne Neuladen):
 - **Maximale Upload-Größe:** 1–50 MB, Standard 10 MB.
 - **Fehlende Zwischenordner anlegen:** Standard an.
 - **Bestätigungscode gültig für:** 1–30 Minuten, Standard 5.
-- **Tools ohne Bestätigungscode:** nur ändernde Tools, Standard keines. Achtung:
-  Ohne Code führt schon der erste Aufruf aus.
+- **Tools ohne Bestätigungscode:** nur ändernde und löschende Tools, Standard
+  keines. Achtung: Ohne Code führt schon der erste Aufruf aus.
+- **Tageslimit fürs Löschen:** Elemente je Kalendertag (ein Ordner zählt mit
+  seinem Inhalt), 0 = ohne Limit (Standard).
 
 ## Sicherheit
 

@@ -40,6 +40,10 @@ class InvalidTokenError(Exception):
     """The confirmation code is malformed, forged, expired, already used or for other parameters."""
 
 
+class StateChangedError(InvalidTokenError):
+    """The code is valid, but the state it was issued for (``state`` in the preview) has changed (D31)."""
+
+
 def _b64(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
@@ -72,9 +76,15 @@ class ConfirmTokens:
     def _sign(self, payload: str) -> str:
         return _b64(hmac.new(self._key, payload.encode("ascii"), hashlib.sha256).digest())
 
-    def issue(self, action: str, params: Any) -> str:
-        """Return a code for ``action`` with exactly ``params``."""
-        body = {"a": action, "h": params_hash(params), "e": int(self._clock() + self._ttl()), "n": secrets.token_hex(8)}
+    def issue(self, action: str, params: Any, state: Any = None) -> str:
+        """Return a code for ``action`` with exactly ``params``.
+
+        ``state`` (optional, D31): was die Vorschau gezeigt hat (z. B. Element-ID, eTag, Anzahl). Der Code gilt dann nur,
+        solange der Plan bei der Bestätigung denselben Stand ergibt; geprüft erst in :meth:`consume` nach dem Plan.
+        """
+        body: dict[str, Any] = {"a": action, "h": params_hash(params), "e": int(self._clock() + self._ttl()), "n": secrets.token_hex(8)}
+        if state is not None:
+            body["s"] = params_hash(state)
         payload = _b64(json.dumps(body, separators=(",", ":")).encode())
         return f"{payload}.{self._sign(payload)}"
 
@@ -82,12 +92,17 @@ class ConfirmTokens:
         """Prüfen wie :meth:`consume`, ohne den Code zu verbrauchen (D27a: vor dem Plan); wirft :class:`InvalidTokenError`."""
         self._validate(token, action, params)
 
-    def consume(self, token: str, action: str, params: Any) -> None:
-        """Accept the code once; raises :class:`InvalidTokenError` otherwise."""
-        nonce, expiry = self._validate(token, action, params)
+    def consume(self, token: str, action: str, params: Any, state: Any = None) -> None:
+        """Accept the code once; raises :class:`InvalidTokenError` otherwise (:class:`StateChangedError` if ``state``
+        differs from the one at issue time – the code is then not used up)."""
+        nonce, expiry, body = self._validate(token, action, params)
+        issued_state = body.get("s")
+        expected = params_hash(state) if state is not None else None
+        if (issued_state is None) != (expected is None) or (expected is not None and not hmac.compare_digest(str(issued_state), expected)):
+            raise StateChangedError("state changed since the preview")
         self._used[nonce] = expiry
 
-    def _validate(self, token: str, action: str, params: Any) -> tuple[str, float]:
+    def _validate(self, token: str, action: str, params: Any) -> tuple[str, float, dict[str, Any]]:
         now = self._clock()
         self._used = {k: v for k, v in self._used.items() if v >= now}
         payload, _, signature = token.partition(".")
@@ -96,6 +111,8 @@ class ConfirmTokens:
         try:
             body = json.loads(_unb64(payload))
             expiry, nonce = float(body["e"]), str(body["n"])
+            if not isinstance(body, dict):
+                raise TypeError("payload")
         except (ValueError, KeyError, TypeError) as err:
             raise InvalidTokenError("malformed") from err
         if body.get("a") != action or not hmac.compare_digest(str(body.get("h")), params_hash(params)):
@@ -104,4 +121,4 @@ class ConfirmTokens:
             raise InvalidTokenError("expired")
         if nonce in self._used:
             raise InvalidTokenError("already used")
-        return nonce, expiry
+        return nonce, expiry, body

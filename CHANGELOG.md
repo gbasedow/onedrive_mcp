@@ -10,6 +10,27 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
 - `hacs.json`, `.gitignore`, `LICENSE` (MIT)
 
+## [0.4.0] - 2026-12-01
+
+M5: Löschen in den Papierkorb.
+
+### Hinzugefügt
+- `onedrive_delete(path)` (Stufe „Löschen“, standardmäßig aus): legt eine Datei oder einen Ordner samt Inhalt in den
+  OneDrive-Papierkorb, mit Vorschau und Bestätigungscode; kein endgültiges Löschen (D30).
+- Vorschau bei Ordnern: Zahl der Dateien und Ordner über alle Ebenen (bis 1000 Elemente bzw. 200 aufgelistete
+  Ordner), Gesamtgröße, die ersten 20 Namen (D31).
+- Gesperrt: OneDrive-Wurzel und Microsofts Spezialordner selbst (Dokumente, Bilder, Eigene Aufnahmen, Apps …) (D30).
+- Schutz vor Änderungen nach der Vorschau: Der Code gilt nur für denselben Stand (Element-ID, eTag, Zählung); beim
+  Löschen prüft Graph den eTag (`If-Match`) (D31).
+- Konfigurationsdialog: Tageslimit fürs Löschen (Elemente je Kalendertag, ein Ordner zählt mit seinem Inhalt;
+  0 = ohne Limit, Standard) (D32).
+- Audit-Log: Element-ID gelöschter Elemente (`item_id`); `onedrive_get_audit_log` nennt heute gelöschte Elemente und
+  das Tageslimit (D33).
+
+### Geändert
+- Bestätigungscodes können zusätzlich an den Stand der Vorschau gebunden werden; weicht er bei der Bestätigung ab,
+  meldet das Tool `changed_since_preview` (bisher nur von `onedrive_delete` genutzt, D31).
+
 ## [0.3.1] - 2026-12-01
 
 Korrekturen nach dem Live-Test der ändernden Tools (Testkonto).
