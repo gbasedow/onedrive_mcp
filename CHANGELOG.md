@@ -5,6 +5,30 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-01
+
+M7: Wiederherstellen aus dem Papierkorb. Kein Release – das erste (1.0.0) folgt nach dem Live-Test von
+`onedrive_restore`.
+
+**Vor dem Benutzen:** `onedrive_restore` ist standardmäßig aus. Im Konfigurationsdialog einschalten, danach den
+Connector in Claude neu verbinden (neue Tools sieht Claude erst dann, in einer neuen Unterhaltung).
+
+### Hinzugefügt
+- `onedrive_restore(item_id, destination?, new_name?)` (Stufe „Ändern", standardmäßig aus, mit Vorschau und
+  Bestätigungscode): stellt eine Datei oder einen Ordner aus dem OneDrive-Papierkorb wieder her – über die Element-ID
+  aus dem Audit-Log, in den ursprünglichen Ordner (aus dem Audit-Log, sonst von Microsoft), in einen anderen
+  vorhandenen Ordner oder unter anderem Namen. Nie ersetzen, nie automatisch umbenennen: Bei vergebenem Namen oder
+  fehlendem Ursprungsordner gibt es vorab einen Fehler mit Hinweis (D38–D41).
+- Der Bestätigungscode von `onedrive_restore` gilt nur für denselben Stand (Element-ID, eTag, Zielordner, Name).
+- Audit-Log: `onedrive_restore` nennt `item_id`, ursprünglichen Pfad (`path`, falls bekannt), Ziel (`target`) und
+  Anzahl (`count`, aus dem Löscheintrag). Der Tageszähler fürs Löschen bleibt unverändert.
+- Icon (`brand/icon.png`, `icon@2x.png`): Datei mit Wolke im Blau von OneDrive, ohne Microsoft-Logo (D42).
+
+### Geändert
+- Intern: Hilfsfunktionen für Namen und Pfade (`single_name`, `parent_path`, `join_path`, `exists_at`) liegen in
+  `mcp/tools/common.py` statt privat in `organize.py`. Zusätzliche Audit-Fakten eines Zwei-Schritt-Aufrufs werden
+  erst im Fehlerfall gelesen, sodass ein Tool sie während der Planung ergänzen kann. Kein geändertes Verhalten.
+
 ## [0.5.0] - 2026-12-01
 
 M6: Vorbereitung der Veröffentlichung. Kein Release – das erste Release folgt nach M7 (`onedrive_restore`).

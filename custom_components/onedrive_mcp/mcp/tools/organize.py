@@ -15,10 +15,8 @@ from typing import Any, Final
 
 from ...client.graph import (
     GraphClient,
-    GraphError,
     children_url,
     content_upload_url,
-    item_url,
     normalize_path,
     upload_session_url,
 )
@@ -36,11 +34,15 @@ from ..registry import ToolContext, ToolSpec
 from .common import (
     ArgumentError,
     check_keys,
+    exists_at,
     get_path,
     item_path,
     item_summary,
+    join_path,
     lookup_item,
+    parent_path,
     path_key,
+    single_name,
     tool_error,
 )
 from .download import limit_mb
@@ -52,33 +54,14 @@ MOVE: Final = "onedrive_move"
 RENAME: Final = "onedrive_rename"
 
 MEBIBYTE: Final = 1024 * 1024
-MAX_NAME_CHARS: Final = 255
 ITEM_SELECT: Final = "id,name,size,lastModifiedDateTime,folder,file"
 
 # --------------------------------------------------------------------------- gemeinsame Bausteine
 
 
-def _parent(path: str) -> str:
-    return path.rpartition("/")[0] or "/"
-
-
-def _join(folder: str, name: str) -> str:
-    return f"/{name}" if folder == "/" else f"{folder}/{name}"
-
-
 def _not_root(path: str) -> None:
     if path == "/":
         raise ArgumentError("The OneDrive root cannot be changed", code="invalid_path", path=path)
-
-
-async def _exists(graph: GraphClient, path: str) -> dict[str, Any] | None:
-    """Metadaten bei exaktem Pfad, sonst None (ohne Rückfall: hier zählt genau dieser Name)."""
-    try:
-        return await graph.get_json(item_url(path), {"$select": ITEM_SELECT})
-    except GraphError as err:
-        if err.code == "not_found":
-            return None
-        raise
 
 
 async def _missing_folders(graph: GraphClient, folder: str) -> list[str]:
@@ -90,7 +73,7 @@ async def _missing_folders(graph: GraphClient, folder: str) -> list[str]:
         if missing:
             missing.append(prefix)  # unterhalb eines fehlenden Ordners fehlt alles
             continue
-        raw = await _exists(graph, prefix)
+        raw = await exists_at(graph, prefix)
         if raw is None:
             missing.append(prefix)
         elif not isinstance(raw.get("folder"), dict):
@@ -119,20 +102,6 @@ async def _create_all(graph: GraphClient, folders: list[str]) -> dict[str, Any] 
     for folder in folders:
         created = await _create(graph, folder)
     return created
-
-
-def _new_name(arguments: dict[str, Any], key: str) -> str:
-    raw = arguments.get(key)
-    if not isinstance(raw, str):
-        raise ArgumentError(f"{key} must be a string")
-    name = raw.strip()
-    if not name or "/" in name or len(name) > MAX_NAME_CHARS:
-        raise ArgumentError(f"{key} must be a single name (1-{MAX_NAME_CHARS} characters, no '/')")
-    try:
-        normalize_path("/" + name)
-    except ValueError as err:
-        raise ArgumentError(f"Invalid {key}: {err}", code="invalid_path") from err
-    return name
 
 
 # --------------------------------------------------------------------------- onedrive_create_folder
@@ -220,12 +189,12 @@ def _build_upload(context: ToolContext) -> Tool:
         params = {"path": path, "overwrite": overwrite, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
 
         async def plan() -> Plan:
-            existing = await _exists(context.graph, path)
+            existing = await exists_at(context.graph, path)
             if existing is not None and isinstance(existing.get("folder"), dict):
                 raise ArgumentError(f"{path} is a folder", code="is_folder", path=path)
             if existing is not None and not overwrite:
                 raise ArgumentError(f"{path} already exists; set overwrite=true to replace it", code="already_exists", path=path)
-            parent = _parent(path)
+            parent = parent_path(path)
             missing = await _missing_folders(context.graph, parent) if parent != "/" else []
             _check_parents(context, missing, allowed_missing=0)
             preview = {
@@ -292,7 +261,7 @@ def _check_move_target(source: str, destination: str, path: str) -> None:
     source_key, destination_key = path_key(source), path_key(destination)
     if destination_key == source_key or destination_key.startswith(source_key + "/"):
         raise ArgumentError("A folder cannot be moved into itself", path=path)
-    if destination_key == path_key(_parent(source)):
+    if destination_key == path_key(parent_path(source)):
         raise ArgumentError(f"{path} is already in {destination}", path=path)
 
 
@@ -307,7 +276,7 @@ def _build_move(context: ToolContext) -> Tool:
             if destination is None:
                 raise ArgumentError("destination must be a folder path", path=path)
             # D37: Fehler nennen im Audit-Log das beabsichtigte Ziel (wie Vorschau und Ausführung).
-            intended = {"target": _join(destination, path.rpartition("/")[2])}
+            intended = {"target": join_path(destination, path.rpartition("/")[2])}
             _check_move_target(path, destination, path)
         except ArgumentError as err:
             return tool_error(err.message, code=err.code, path=err.path, audit=intended)
@@ -328,8 +297,8 @@ def _build_move(context: ToolContext) -> Tool:
             if real_source is not None and real_target is not None:
                 _check_move_target(real_source, real_target, path)
             name = str(source.get("name", path.rpartition("/")[2]))
-            new_path = _join(destination, name)
-            if await _exists(context.graph, new_path) is not None:
+            new_path = join_path(destination, name)
+            if await exists_at(context.graph, new_path) is not None:
                 raise ArgumentError(f"{new_path} already exists", code="conflict", path=path)
             url = id_url(source)
             folder_id = target_folder.get("id")
@@ -371,16 +340,16 @@ def _build_rename(context: ToolContext) -> Tool:
             check_keys(arguments, ("path", "new_name", "confirm_token"))
             path = get_path(arguments)
             _not_root(path)
-            new_name = _new_name(arguments, "new_name")
+            new_name = single_name(arguments, "new_name")
         except ArgumentError as err:
             return tool_error(err.message, code=err.code, path=err.path if err.path is not None else arguments.get("path"))
-        new_path = _join(_parent(path), new_name)
+        new_path = join_path(parent_path(path), new_name)
 
         async def plan() -> Plan:
             source, _ = await lookup_item(context.graph, path, ITEM_SELECT)
             if source.get("name") == new_name:
                 raise ArgumentError(f"{path} already has this name", path=path)
-            other = await _exists(context.graph, new_path)
+            other = await exists_at(context.graph, new_path)
             if other is not None and other.get("id") != source.get("id"):  # gleiche ID: nur Groß-/Kleinschreibung
                 raise ArgumentError(f"{new_path} already exists", code="conflict", path=path)
             url = id_url(source)

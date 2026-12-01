@@ -1,0 +1,294 @@
+"""``onedrive_restore`` (ORGANIZE, M7): ein Element aus dem OneDrive-Papierkorb wiederherstellen.
+
+Standardmäßig aus (D10), in zwei Schritten mit Bestätigungscode (D8, D27, ``two_step.run_two_step``). Grundlage
+(Microsoft-Doku, D38): ``POST /me/drive/items/{id}/restore`` mit optional ``parentReference`` und ``name`` – laut
+Microsoft nur bei OneDrive Personal; gelöschte Elemente liefert ``GET /me/drive/items/{id}?includeDeletedItems=true``.
+
+* **Adressierung** (D39): über die Element-ID (``item_id`` aus ``onedrive_get_audit_log``), denn Elemente im Papierkorb
+  haben keinen Pfad. Jede ID ist erlaubt, nicht nur selbst gelöschte.
+* **Im Papierkorb?** Ohne ``includeDeletedItems`` gefunden und ohne Facette ``deleted`` = liegt nicht im Papierkorb
+  (Fehler). Sonst muss Graph es mit ``includeDeletedItems=true`` finden.
+* **Ziel** (D40): ``destination`` (vorhandener Ordner) oder der ursprüngliche Ordner – zuerst aus dem Löscheintrag im
+  Audit-Log, sonst aus ``parentReference`` von Graph; ist er unbekannt, muss ``destination`` angegeben werden. Der
+  Zielordner wird immer ausdrücklich als ``parentReference.id`` mitgegeben (Graphs Standardverhalten ist nicht
+  dokumentiert).
+* **Konflikte** (D40): Liegt am Ziel schon ein Element gleichen Namens oder fehlt der ursprüngliche Ordner (z. B. selbst
+  im Papierkorb), gibt es vorab einen Fehler mit Hinweis – nie ersetzen, nie automatisch umbenennen, keine Ordner
+  anlegen. ``new_name`` stellt unter anderem Namen wieder her.
+* **Bindung** (D41): Der Code gilt nur für denselben Stand (Element-ID, eTag falls geliefert, Zielordner-ID, Name).
+* **Tageszähler** (D41): ``deleted_today`` bleibt unverändert; kein eigenes Limit.
+* **Audit-Log** (D41): ``item_id``, ``path`` (ursprünglicher Pfad, falls bekannt), ``target``, ``count``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Final
+
+from ...audit import MAX_PATH_CHARS as AUDIT_PATH_CHARS
+from ...audit import clean_text
+from ...client.graph import GraphError, InvalidPathError, item_by_id_url, item_restore_url, normalize_path
+from ...const import Permission
+from ..protocol import Tool, ToolResult
+from ..registry import ToolContext, ToolSpec
+from .common import (
+    ITEM_SELECT,
+    MAX_NAME_CHARS,
+    ArgumentError,
+    check_keys,
+    exists_at,
+    item_path,
+    item_summary,
+    join_path,
+    lookup_item,
+    parent_path,
+    single_name,
+    tool_error,
+)
+from .delete import NAME as DELETE_NAME
+from .two_step import TOKEN_SCHEMA, TWO_STEP, Plan, run_two_step, summary_with_path
+
+NAME: Final = "onedrive_restore"
+# deleted: liegt im Papierkorb; eTag: Bindung des Codes; parentReference: ursprünglicher Ordner, falls Graph ihn nennt.
+RESTORE_SELECT: Final = f"{ITEM_SELECT},parentReference,deleted,eTag"
+FOLDER_SELECT: Final = f"{ITEM_SELECT},parentReference,deleted,root"
+
+NOT_IN_BIN_MESSAGE: Final = (
+    "No item with this item_id is in the OneDrive recycle bin (it may have been restored, permanently deleted, or removed "
+    "when the recycle bin was emptied)"
+)
+
+
+def _item_id(arguments: dict[str, Any]) -> str:
+    raw = arguments.get("item_id")
+    if not isinstance(raw, str) or not raw.strip():
+        raise ArgumentError("item_id is required (the item_id of the onedrive_delete entry in onedrive_get_audit_log)")
+    item_id = raw.strip()
+    if item_restore_url(item_id) is None:
+        raise ArgumentError("item_id has an unexpected format; use the item_id from onedrive_get_audit_log", code="invalid_item_id")
+    return item_id
+
+
+def _destination(arguments: dict[str, Any]) -> str | None:
+    raw = arguments.get("destination")
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ArgumentError("destination must be a folder path")
+    try:
+        return normalize_path(raw)
+    except InvalidPathError as err:
+        raise ArgumentError(f"Invalid destination: {err}", code="invalid_path") from err
+
+
+def _original_path(entry: dict[str, Any] | None) -> str | None:
+    """Pfad aus dem Löscheintrag; None, wenn keiner da ist oder er nicht (mehr) gültig ist (z. B. gekürzt)."""
+    path = entry.get("path") if entry is not None else None
+    if not isinstance(path, str):
+        return None
+    if len(path) >= AUDIT_PATH_CHARS and path.endswith("\N{HORIZONTAL ELLIPSIS}"):
+        return None  # vom Audit-Log gekürzt (clean_text), also nicht der echte Pfad
+    try:
+        normalized = normalize_path(path)
+    except InvalidPathError:
+        return None
+    return normalized if normalized != "/" else None
+
+
+async def _deleted_item(context: ToolContext, item_id: str) -> dict[str, Any]:
+    """Das Element im Papierkorb; Fehler, wenn es nicht (mehr) dort liegt."""
+    url = item_by_id_url(item_id)
+    if url is None:  # durch _item_id ausgeschlossen
+        raise ArgumentError("item_id has an unexpected format", code="invalid_item_id")
+    try:
+        live = await context.graph.get_json(url, {"$select": RESTORE_SELECT})
+    except GraphError as err:
+        if err.code != "not_found":
+            raise
+    else:
+        if not isinstance(live.get("deleted"), dict):
+            where = item_path(live, str(live.get("name", "")))
+            raise ArgumentError(
+                "This item is not in the recycle bin" + (f"; it is at {where}" if where else ""),
+                code="not_in_recycle_bin",
+            )
+        return live
+    try:
+        return await context.graph.get_json(url, {"$select": RESTORE_SELECT, "includeDeletedItems": "true"})
+    except GraphError as err:
+        if err.code == "not_found":
+            raise ArgumentError(NOT_IN_BIN_MESSAGE, code="not_found") from err
+        raise
+
+
+async def _folder_at(context: ToolContext, path: str, *, missing: ArgumentError) -> dict[str, Any]:
+    """Vorhandener Ordner unter ``path``; ``missing``, wenn dort nichts liegt."""
+    try:
+        folder, _ = await lookup_item(context.graph, path, FOLDER_SELECT)
+    except GraphError as err:
+        if err.code == "not_found":
+            raise missing from err
+        raise
+    if not isinstance(folder.get("folder"), dict) or isinstance(folder.get("deleted"), dict):
+        raise ArgumentError(f"{path} is not a folder; give destination", code="not_a_folder")
+    return folder
+
+
+def _original_missing(folder: str | None) -> ArgumentError:
+    where = f"The original folder {folder}" if folder else "The original folder of this item"
+    return ArgumentError(
+        f"{where} no longer exists (it may be in the recycle bin itself, or was moved or renamed); restore that folder "
+        "first or give destination",
+        code="original_folder_missing",
+    )
+
+
+async def _folder_from_graph(context: ToolContext, item: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """Ursprünglicher Ordner laut ``parentReference`` von Graph (ob Graph ihn für gelöschte Elemente liefert, ist nicht
+    dokumentiert); Fehler, wenn er fehlt, selbst gelöscht ist oder sein Pfad unbekannt bleibt."""
+    parent = item.get("parentReference")
+    parent_id = parent.get("id") if isinstance(parent, dict) else None
+    url = item_by_id_url(parent_id) if isinstance(parent_id, str) else None
+    if url is None:
+        raise ArgumentError(
+            "The original location of this item is unknown (no onedrive_delete entry in the audit log, and OneDrive does "
+            "not name it); give destination",
+            code="destination_required",
+        )
+    try:
+        folder = await context.graph.get_json(url, {"$select": FOLDER_SELECT})
+    except GraphError as err:
+        if err.code == "not_found":
+            raise _original_missing(None) from err
+        raise
+    if not isinstance(folder.get("folder"), dict) or isinstance(folder.get("deleted"), dict):
+        raise _original_missing(None)
+    path = "/" if isinstance(folder.get("root"), dict) else item_path(folder, str(folder.get("name", "")))
+    if path is None:
+        raise ArgumentError("The path of the original folder is unknown; give destination", code="destination_required")
+    return folder, path
+
+
+async def _target_folder(context: ToolContext, item: dict[str, Any], destination: str | None, original: str | None) -> tuple[str, str, str]:
+    """Zielordner (ID, Pfad, Herkunft): ``destination``, sonst ursprünglicher Ordner aus dem Audit-Log, sonst von Graph."""
+    if destination is not None:
+        source, folder_path = "destination", destination
+        folder = await _folder_at(context, destination, missing=ArgumentError(f"{destination} does not exist", code="not_found"))
+    elif original is not None:
+        source, folder_path = "audit_log", parent_path(original)
+        folder = await _folder_at(context, folder_path, missing=_original_missing(folder_path))
+    else:
+        source = "graph"
+        folder, folder_path = await _folder_from_graph(context, item)
+    folder_id = folder.get("id")
+    if not isinstance(folder_id, str) or not folder_id:
+        raise GraphError("invalid_response", "Microsoft Graph returned a folder without id")
+    return folder_id, folder_path, source
+
+
+def _restored_name(new_name: str | None, graph_name: Any, original: str | None) -> str:
+    """``new_name``, sonst der Name von Graph, sonst der letzte Teil des ursprünglichen Pfads."""
+    if new_name is not None:
+        return new_name
+    if isinstance(graph_name, str) and graph_name:
+        return graph_name
+    if original is not None:
+        return original.rpartition("/")[2]
+    raise GraphError("invalid_response", "Microsoft Graph returned an item without name")
+
+
+def build(context: ToolContext) -> Tool:
+    """Tool für einen Entry bauen."""
+
+    async def handler(arguments: dict[str, Any]) -> ToolResult:
+        try:
+            check_keys(arguments, ("item_id", "destination", "new_name", "confirm_token"))
+            item_id = _item_id(arguments)
+            destination = _destination(arguments)
+            new_name = single_name(arguments, "new_name") if arguments.get("new_name") is not None else None
+        except ArgumentError as err:
+            return tool_error(err.message, code=err.code, path=err.path)
+        # Inhaltsfreie Fakten für jeden Fehler dieses Aufrufs (D41).
+        facts: dict[str, Any] = {"item_id": item_id}
+
+        async def plan() -> Plan:
+            item = await _deleted_item(context, item_id)
+            entry = context.audit.last_with_item(tool=DELETE_NAME, outcome="ok", item_id=item_id)
+            original = _original_path(entry)
+            facts["path"] = original
+            folder_id, folder_path, source = await _target_folder(context, item, destination, original)
+            graph_name = item.get("name")
+            name = _restored_name(new_name, graph_name, original)
+            target = join_path(folder_path, name)
+            facts["target"] = target
+            if await exists_at(context.graph, target) is not None:
+                raise ArgumentError(f"{target} already exists; give new_name or destination", code="conflict", audit={"target": target})
+
+            summary = item_summary(item) or {}
+            logged = entry.get("count") if entry is not None else None
+            if isinstance(logged, int) and not isinstance(logged, bool):
+                count: int | None = logged
+            else:  # ohne Löscheintrag: Datei 1, Ordnerinhalt unbekannt
+                count = 1 if summary.get("type") == "file" else None
+            preview: dict[str, Any] = {
+                "action": "restore",
+                "item_id": item_id,
+                "name": clean_text(str(graph_name), MAX_NAME_CHARS) if isinstance(graph_name, str) else None,
+                "type": summary.get("type"),
+                "size": summary.get("size"),
+                "deleted_path": original,
+                "deleted_at": entry.get("time") if entry is not None else None,
+                "count": count,
+                "to": target,
+                "target_from": source,
+            }
+            restore_url = item_restore_url(item_id)
+            if restore_url is None:  # durch _item_id ausgeschlossen
+                raise ArgumentError("item_id has an unexpected format", code="invalid_item_id")
+            body: dict[str, Any] = {"parentReference": {"id": folder_id}}
+            if new_name is not None:
+                body["name"] = new_name
+
+            async def execute() -> dict[str, Any]:
+                restored = await context.graph.send_json("POST", restore_url, body)
+                actual = restored.get("name")
+                path = join_path(folder_path, actual) if isinstance(actual, str) and actual else target
+                return {"restored": summary_with_path(restored, path), "from": "recycle_bin", "to": path}
+
+            # D41: Der Code gilt nur für genau diesen Stand.
+            state = {"id": item_id, "etag": item.get("eTag"), "folder": folder_id, "name": name}
+            audit = {"path": original, "item_id": item_id, "target": target, "count": count}
+            return Plan(preview, execute, audit, state)
+
+        params = {"item_id": item_id, "destination": destination, "new_name": new_name}
+        return await run_two_step(context, NAME, arguments, params, plan, error_audit=facts)
+
+    return Tool(
+        name=NAME,
+        title="Restore OneDrive item from the recycle bin",
+        description=(
+            "Restore a file or folder from the OneDrive recycle bin by its item_id (from onedrive_delete entries in "
+            "onedrive_get_audit_log; items in the recycle bin have no path). Without destination it goes back to its "
+            "original folder; with destination into that existing folder; new_name restores it under another name. "
+            "Nothing is replaced: if the name is taken or the original folder no longer exists, the call fails with a "
+            f"hint. {TWO_STEP}"
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "item_id": {"type": "string", "description": "item_id of the deleted item (from onedrive_get_audit_log)."},
+                "destination": {
+                    "type": "string",
+                    "description": 'Optional existing target folder, e.g. "/Archive" ("/" is the root). Default: the original folder.',
+                },
+                "new_name": {"type": "string", "description": "Optional new name only (no '/'), including the file extension."},
+                "confirm_token": TOKEN_SCHEMA,
+            },
+            "required": ["item_id"],
+            "additionalProperties": False,
+        },
+        level=Permission.ORGANIZE,
+        handler=handler,
+    )
+
+
+SPEC: Final = ToolSpec(name=NAME, level=Permission.ORGANIZE, build=build, confirmable=True)

@@ -1,6 +1,6 @@
 # Release anlegen (von Hand, D35)
 
-Releases legt der Nutzer selbst an – das erste nach dem letzten Meilenstein (M7). Bis dahin installieren HACS und
+Releases legt der Nutzer selbst an – das erste als 1.0.0 nach dem Live-Test von `onedrive_restore` (M7, D42). Bis dahin installieren HACS und
 Marketplace den neuesten Commit von `main`; die angezeigte „Version" ist dann ein Commit-Hash.
 
 Wichtig aus der Marketplace-Doku
@@ -44,5 +44,5 @@ gh release create X.Y.Z --target main --title X.Y.Z --notes-file notes.md
 
 - In Home Assistant erscheint das Update unter *Einstellungen* bei den Updates (Marketplace) bzw. in HACS; nach dem
   Installieren eines Updates Home Assistant neu starten (der Marketplace legt dafür eine Reparatur mit Neustart-Knopf an).
-- Für den Katalog (Auffinden ohne Link) wären zusätzlich ein Icon (`brand/icon.png`, D34) und die HACS-Prüfung ohne
-  `ignore` nötig – siehe [Get into the catalog](https://contributors.home-assistant.io/marketplace/guides/catalog/).
+- Für den Katalog (Auffinden ohne Link) ist das Icon seit 0.6.0 vorhanden (`brand/icon.png`, D42); offen ist noch die
+  HACS-Prüfung ohne `ignore` (OFFENE-PUNKTE 10) – siehe [Get into the catalog](https://contributors.home-assistant.io/marketplace/guides/catalog/).

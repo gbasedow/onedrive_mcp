@@ -68,9 +68,9 @@ def skips_confirmation(options: Mapping[str, Any], name: str) -> bool:
 
 def _specs() -> tuple[ToolSpec, ...]:
     # Hier importiert: die Tool-Module importieren ToolContext/ToolSpec aus diesem Modul.
-    from .tools import audit_log, delete, download, list_folder, organize, search  # noqa: PLC0415
+    from .tools import audit_log, delete, download, list_folder, organize, restore, search  # noqa: PLC0415
 
-    return (list_folder.SPEC, search.SPEC, download.SPEC, audit_log.SPEC, *organize.SPECS, delete.SPEC)
+    return (list_folder.SPEC, search.SPEC, download.SPEC, audit_log.SPEC, *organize.SPECS, delete.SPEC, restore.SPEC)
 
 
 TOOL_SPECS: tuple[ToolSpec, ...] = _specs()

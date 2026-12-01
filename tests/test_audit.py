@@ -121,3 +121,25 @@ def test_replaced_and_raw_count_only_with_valid_values() -> None:
     assert log.record(tool="onedrive_search", level="read", outcome="ok", raw_count=0)["raw_count"] == 0
     for bad_count in (True, -1, "3", 2.0, None):
         assert "raw_count" not in log.record(tool="onedrive_search", level="read", outcome="ok", raw_count=bad_count)
+
+
+def test_last_with_item_finds_newest_matching_entry_within_retention() -> None:
+    """M7: Löscheintrag einer Element-ID für onedrive_restore – nur passendes Tool, Ergebnis und genau diese ID."""
+    clock = Clock()
+    log = AuditLog(clock=clock, retention_days=lambda: 90)
+    log.record(tool="onedrive_delete", level="delete", outcome="ok", path="/alt", item_id="X1")
+    clock.now += 10
+    log.record(tool="onedrive_delete", level="delete", outcome="ok", path="/neu", item_id="X1")
+    log.record(tool="onedrive_delete", level="delete", outcome="preview", path="/vorschau", item_id="X1")
+    log.record(tool="onedrive_restore", level="organize", outcome="ok", path="/anders", item_id="X1")
+    log.record(tool="onedrive_delete", level="delete", outcome="ok", path="/x10", item_id="X10")
+
+    found = log.last_with_item(tool="onedrive_delete", outcome="ok", item_id="X1")
+    assert found is not None
+    assert found["path"] == "/neu"
+    found["path"] = "/geändert"  # eine Kopie, das Log bleibt unverändert
+    assert log.last_with_item(tool="onedrive_delete", outcome="ok", item_id="X1") == {**found, "path": "/neu"}
+    assert log.last_with_item(tool="onedrive_delete", outcome="ok", item_id="X") is None
+
+    clock.now += 91 * DAY
+    assert log.last_with_item(tool="onedrive_delete", outcome="ok", item_id="X1") is None

@@ -24,6 +24,7 @@ from custom_components.onedrive_mcp.client.graph import (
     content_url,
     is_graph_url,
     is_safe_download_url,
+    item_restore_url,
     normalize_path,
     parse_retry_after,
 )
@@ -77,6 +78,18 @@ def test_normalize_path(raw: str, expected: str) -> None:
 def test_normalize_path_rejects(raw: str) -> None:
     with pytest.raises(InvalidPathError):
         normalize_path(raw)
+
+
+@pytest.mark.parametrize("item_id", ["ED948E2F00891E58!s96f4e34c45f049519b5537ac40264987", "F1", "A!102"])
+def test_item_restore_url(item_id: str) -> None:
+    url = item_restore_url(item_id)
+    assert url is not None
+    assert str(url) == f"https://graph.microsoft.com/v1.0/me/drive/items/{item_id}/restore"
+
+
+@pytest.mark.parametrize("item_id", ["", "../x", "a/b", "a b", "a?b", "x" * 201, "!a"])
+def test_item_restore_url_rejects_unexpected_ids(item_id: str) -> None:
+    assert item_restore_url(item_id) is None
 
 
 def test_children_url_encodes_segments() -> None:

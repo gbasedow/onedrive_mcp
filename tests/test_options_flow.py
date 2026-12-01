@@ -31,7 +31,8 @@ from .conftest import MakeToken, bearer, rpc
 READ_TOOLS = ["onedrive_list", "onedrive_search", "onedrive_download", "onedrive_get_audit_log"]
 ORGANIZE_TOOLS = ["onedrive_create_folder", "onedrive_upload", "onedrive_move", "onedrive_rename"]
 DELETE_TOOLS = ["onedrive_delete"]
-ALL_TOOLS = READ_TOOLS + ORGANIZE_TOOLS + DELETE_TOOLS
+RESTORE_TOOLS = ["onedrive_restore"]  # ORGANIZE, im Katalog nach onedrive_delete (M7)
+ALL_TOOLS = READ_TOOLS + ORGANIZE_TOOLS + DELETE_TOOLS + RESTORE_TOOLS
 
 
 def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
@@ -220,7 +221,7 @@ async def test_organize_tools_can_be_switched_on(
     resp = await client.post(endpoint_path(entry.entry_id), json=rpc("tools/list"), headers=bearer(token))
     tools = {tool["name"]: tool for tool in (await resp.json())["result"]["tools"]}
     assert list(tools) == ALL_TOOLS
-    for name in ORGANIZE_TOOLS:
+    for name in ORGANIZE_TOOLS + RESTORE_TOOLS:
         assert tools[name]["annotations"]["readOnlyHint"] is False
         assert tools[name]["annotations"]["destructiveHint"] is False
         assert "confirm_token" in tools[name]["inputSchema"]["properties"]

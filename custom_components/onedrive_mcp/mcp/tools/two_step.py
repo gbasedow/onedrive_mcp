@@ -109,7 +109,8 @@ async def run_two_step(
     ``error_audit``: inhaltsfreie Fakten, die jeder Fehler dieses Aufrufs im Audit-Log tragen soll (z. B. das Ziel
     beim Verschieben, D37).
     """
-    extra = dict(error_audit or {})
+    # Erst im Fehlerfall gelesen: Ein Tool kann darin während des Plans Fakten ergänzen (z. B. ``target``, M7).
+    extra: Mapping[str, Any] = error_audit if error_audit is not None else {}
     skip = skips_confirmation(context.options(), name)
     try:
         token = _checked_token(context, name, arguments, params, skip=skip)

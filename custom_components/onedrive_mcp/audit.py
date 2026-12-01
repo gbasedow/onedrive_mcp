@@ -116,6 +116,16 @@ class AuditLog:
             self.on_change()
         return [dict(e) for e in reversed(self._entries[-limit:])] if limit > 0 else []
 
+    def last_with_item(self, *, tool: str, outcome: str, item_id: str) -> dict[str, Any] | None:
+        """Neuester Eintrag von ``tool`` mit ``outcome`` und genau dieser ``item_id`` (innerhalb der Aufbewahrung), z. B.
+        der Löscheintrag eines Elements im Papierkorb (M7); None, wenn es keinen gibt."""
+        if self._prune():
+            self.on_change()
+        for entry in reversed(self._entries):
+            if entry.get("tool") == tool and entry.get("outcome") == outcome and entry.get("item_id") == item_id:
+                return dict(entry)
+        return None
+
     def __len__(self) -> int:
         """Anzahl gespeicherter Einträge."""
         return len(self._entries)
