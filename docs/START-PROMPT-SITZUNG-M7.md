@@ -72,7 +72,7 @@ Nach meinen Antworten umsetzen. Den Live-Test von `onedrive_restore` mit den Pap
 
 ## Gelernte Stolpersteine
 
-* Das Schreibwerkzeug hat mehrfach Escape-Sequenzen wie `‮` in echte, unsichtbare Steuerzeichen verwandelt. Nach jedem Schreiben von Code mit solchen Zeichen das Repo auf Unicode-Kategorien Cc/Cf (außer Tab/Zeilenumbruch) prüfen; Steuerzeichen im Code über `chr(...)` erzeugen.
+* Das Schreibwerkzeug hat mehrfach Escape-Sequenzen wie `\u202e` in echte, unsichtbare Steuerzeichen verwandelt. Nach jedem Schreiben von Code mit solchen Zeichen das Repo auf Unicode-Kategorien Cc/Cf (außer Tab/Zeilenumbruch) prüfen; Steuerzeichen im Code über `chr(...)` erzeugen.
 * Graph liefert `parentReference.path` prozentkodiert (D19a); Graph löst Pfade ohne Rücksicht auf Groß-/Kleinschreibung auf – Pfadvergleiche immer über `path_key` (D26a).
 * Ältere OneDrive-Elemente (ID wie `…!102`) sind teils über den Pfad nicht auffindbar; dafür gibt es den Rückfall über den übergeordneten Ordner (D22).
 * Microsofts Suchindex ist bei persönlichen Konten verzögert/schwankend (`raw_count` im Audit-Log zeigt, ob Graph überhaupt etwas liefert). Auch Ordnergrößen (`size`) aktualisiert Graph verzögert.
