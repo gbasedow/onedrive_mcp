@@ -1,0 +1,308 @@
+"""``onedrive_download`` (D18) über den MCP-Server eines geladenen Entries."""
+
+from __future__ import annotations
+
+import base64
+import json
+from http import HTTPStatus
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
+
+from custom_components.onedrive_mcp.client.graph import content_url, item_url
+from custom_components.onedrive_mcp.const import CONF_MAX_FILE_MB, CONF_MAX_TEXT_MB, GRAPH_BASE_URL, TEXT_CHUNK_CHARS
+from custom_components.onedrive_mcp.mcp.protocol import REQUEST_USER
+
+from .conftest import rpc
+from .pdfs import pdf_with_text
+
+MB = 1024 * 1024
+ITEM = f"{GRAPH_BASE_URL}/me/drive/root:/Docs/notiz.txt"
+CONTENT = f"{GRAPH_BASE_URL}/me/drive/root:/Docs/notiz.txt:/content"
+DOWNLOAD = "https://public.dm.files.1drv.com/y4mabc/notiz.txt"
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+
+
+def _meta(name: str = "notiz.txt", size: int | None = 10, mime: str | None = "text/plain", **extra: Any) -> dict[str, Any]:
+    raw: dict[str, Any] = {
+        "id": "F1",
+        "name": name,
+        "lastModifiedDateTime": "2026-11-01T10:00:00Z",
+        "webUrl": "https://onedrive.live.com/?id=F1",
+        "file": {"mimeType": mime} if mime else {},
+        **extra,
+    }
+    if size is not None:
+        raw["size"] = size
+    return raw
+
+
+def _urls(path: str) -> tuple[str, str]:
+    return str(item_url(path)), str(content_url(path))
+
+
+async def _call(entry: MockConfigEntry, arguments: dict[str, Any]) -> dict[str, Any]:
+    token = REQUEST_USER.set("user-id")
+    try:
+        outcome = await entry.runtime_data.server.handle_message(rpc("tools/call", {"name": "onedrive_download", "arguments": arguments}))
+    finally:
+        REQUEST_USER.reset(token)
+    assert outcome.body is not None
+    result: dict[str, Any] = outcome.body["result"]
+    return result
+
+
+def _parts(result: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    assert result["isError"] is False, result
+    meta: dict[str, Any] = json.loads(result["content"][0]["text"])
+    return meta, result["content"][1:]
+
+
+def _audit(entry: MockConfigEntry) -> dict[str, Any]:
+    entries = entry.runtime_data.audit.audit.latest(1)
+    return entries[0]
+
+
+async def test_text_file_via_redirect_without_token(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Graph leitet auf eine signierte URL weiter; die wird ohne Authorization-Header abgerufen."""
+    aioclient_mock.get(ITEM, json=_meta())
+    aioclient_mock.get(CONTENT, status=HTTPStatus.FOUND, headers={"Location": DOWNLOAD})
+    aioclient_mock.get(DOWNLOAD, content="Grüße aus OneDrive\r\nZeile 2".encode())
+
+    meta, blocks = _parts(await _call(loaded_entry, {"path": "/Docs/notiz.txt"}))
+
+    assert meta == {
+        "path": "/Docs/notiz.txt",
+        "name": "notiz.txt",
+        "size": 10,
+        "modified": "2026-11-01T10:00:00Z",
+        "mime_type": "text/plain",
+        "web_url": "https://onedrive.live.com/?id=F1",
+        "kind": "text",
+        "content": "included",
+        "chars_total": 26,
+        "offset": 0,
+        "next_offset": None,
+    }
+    assert blocks == [{"type": "text", "text": "Grüße aus OneDrive\nZeile 2"}]
+    calls = {str(call[1]).split("?")[0]: call for call in aioclient_mock.mock_calls}
+    assert calls[ITEM][3]["Authorization"] == "Bearer mock-access-token"
+    assert calls[CONTENT][3]["Authorization"] == "Bearer mock-access-token"
+    assert not (calls[DOWNLOAD][3] or {}).get("Authorization")  # Token verlässt Graph nie
+    audit = _audit(loaded_entry)
+    assert (audit["tool"], audit["outcome"], audit["path"], audit["count"]) == ("onedrive_download", "ok", "/Docs/notiz.txt", 1)
+    assert "Grüße" not in json.dumps(audit)  # nie Inhalte im Audit-Log
+
+
+async def test_text_paging(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    text = "a" * TEXT_CHUNK_CHARS + "b" * 10
+    aioclient_mock.get(ITEM, json=_meta(size=len(text)))
+    aioclient_mock.get(CONTENT, content=text.encode())  # Graph darf den Inhalt auch direkt liefern
+
+    meta, blocks = _parts(await _call(loaded_entry, {"path": "/Docs/notiz.txt"}))
+    assert (meta["chars_total"], meta["offset"], meta["next_offset"]) == (len(text), 0, TEXT_CHUNK_CHARS)
+    assert blocks[0]["text"] == "a" * TEXT_CHUNK_CHARS
+
+    meta, blocks = _parts(await _call(loaded_entry, {"path": "/Docs/notiz.txt", "offset": TEXT_CHUNK_CHARS}))
+    assert (meta["offset"], meta["next_offset"]) == (TEXT_CHUNK_CHARS, None)
+    assert blocks[0]["text"] == "b" * 10
+
+    result = await _call(loaded_entry, {"path": "/Docs/notiz.txt", "offset": len(text) + 1})
+    assert result["isError"] is True
+    assert "beyond the end" in result["content"][0]["text"]
+
+
+async def test_image(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    item, content = _urls("/Fotos/bild.jpg")
+    aioclient_mock.get(item, json=_meta(name="bild.jpg", size=len(PNG), mime="image/jpeg"))
+    aioclient_mock.get(content, content=PNG)
+
+    meta, blocks = _parts(await _call(loaded_entry, {"path": "/Fotos/bild.jpg"}))
+
+    assert meta["kind"] == "image"
+    assert meta["mime_type"] == "image/png"  # an den Bytes erkannt, nicht an Endung/MIME
+    assert blocks == [{"type": "image", "data": base64.b64encode(PNG).decode(), "mimeType": "image/png"}]
+
+
+async def test_image_with_wrong_bytes(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    item, content = _urls("/Fotos/fake.png")
+    aioclient_mock.get(item, json=_meta(name="fake.png", size=20, mime="image/png"))
+    aioclient_mock.get(content, content=b"<svg onload=alert(1)>")
+
+    meta, blocks = _parts(await _call(loaded_entry, {"path": "/Fotos/fake.png"}))
+
+    assert (meta["content"], meta["reason"]) == ("not_included", "not_an_image")
+    assert blocks == []
+
+
+async def test_pdf(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    data = pdf_with_text("Rechnung Nr. 42", "Summe 100 EUR")
+    item, content = _urls("/Rechnungen/r.pdf")
+    aioclient_mock.get(item, json=_meta(name="r.pdf", size=len(data), mime="application/pdf"))
+    aioclient_mock.get(content, content=data)
+
+    meta, blocks = _parts(await _call(loaded_entry, {"path": "/Rechnungen/r.pdf"}))
+
+    assert meta["kind"] == "pdf"
+    assert meta["content"] == "included"
+    assert "Rechnung Nr. 42" in blocks[0]["text"]
+    assert "Summe 100 EUR" in blocks[0]["text"]
+
+
+@pytest.mark.parametrize(
+    ("data", "reason"),
+    [(b"kein pdf", "not_a_pdf"), (b"%PDF-1.4\nkaputt", "extraction_failed")],
+)
+async def test_pdf_unreadable(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, data: bytes, reason: str) -> None:
+    item, content = _urls("/r.pdf")
+    aioclient_mock.get(item, json=_meta(name="r.pdf", size=len(data), mime="application/pdf"))
+    aioclient_mock.get(content, content=data)
+
+    meta, _blocks = _parts(await _call(loaded_entry, {"path": "/r.pdf"}))
+
+    assert (meta["content"], meta["reason"]) == ("not_included", reason)
+
+
+async def test_binary_text_file(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ITEM, json=_meta())
+    aioclient_mock.get(CONTENT, content=b"MZ\x00\x00binary")
+
+    meta, _blocks = _parts(await _call(loaded_entry, {"path": "/Docs/notiz.txt"}))
+
+    assert meta["reason"] == "not_text"
+
+
+async def test_unsupported_type_is_not_downloaded(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    item, _content = _urls("/brief.docx")
+    aioclient_mock.get(
+        item, json=_meta(name="brief.docx", size=5000, mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    )
+
+    meta, _blocks = _parts(await _call(loaded_entry, {"path": "/brief.docx"}))
+
+    assert (meta["kind"], meta["content"], meta["reason"]) == ("other", "not_included", "unsupported_type")
+    assert meta["web_url"] == "https://onedrive.live.com/?id=F1"
+    assert aioclient_mock.call_count == 1  # nur Metadaten
+
+
+@pytest.mark.parametrize(
+    ("name", "mime", "size", "limit"),
+    [
+        ("gross.txt", "text/plain", MB + 1, 1),
+        ("gross.png", "image/png", 10 * MB + 1, 10),
+        ("gross.pdf", "application/pdf", 10 * MB + 1, 10),
+    ],
+)
+async def test_too_large_by_metadata(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, name: str, mime: str, size: int, limit: int
+) -> None:
+    """Standardlimits (Text 1 MB, Bild/PDF 10 MB): zu große Dateien werden gar nicht erst geladen."""
+    item, _content = _urls(f"/{name}")
+    aioclient_mock.get(item, json=_meta(name=name, size=size, mime=mime))
+
+    meta, _blocks = _parts(await _call(loaded_entry, {"path": f"/{name}"}))
+
+    assert (meta["content"], meta["reason"], meta["limit_mb"]) == ("not_included", "too_large", limit)
+    assert aioclient_mock.call_count == 1
+
+
+async def test_size_unknown_or_wrong_is_still_bounded(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Auch wenn die Metadaten keine (oder eine falsche) Größe nennen, wird nie mehr als das Limit gelesen."""
+    aioclient_mock.get(ITEM, json=_meta(size=None))
+    aioclient_mock.get(CONTENT, status=HTTPStatus.FOUND, headers={"Location": DOWNLOAD})
+    aioclient_mock.get(DOWNLOAD, content=b"x" * (MB + 1))
+
+    meta, _blocks = _parts(await _call(loaded_entry, {"path": "/Docs/notiz.txt"}))
+
+    assert (meta["reason"], meta["limit_mb"]) == ("too_large", 1)
+
+
+async def test_configured_limits(hass: HomeAssistant, loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Limits aus dem Options-Flow wirken sofort."""
+    hass.config_entries.async_update_entry(loaded_entry, options={CONF_MAX_TEXT_MB: 3, CONF_MAX_FILE_MB: 1})
+    aioclient_mock.get(ITEM, json=_meta(size=2 * MB))
+    aioclient_mock.get(CONTENT, content=b"a" * (2 * MB))
+    item, _content = _urls("/b.png")
+    aioclient_mock.get(item, json=_meta(name="b.png", size=MB + 1, mime="image/png"))
+
+    meta, _blocks = _parts(await _call(loaded_entry, {"path": "/Docs/notiz.txt"}))
+    assert meta["content"] == "included"
+    meta, _blocks = _parts(await _call(loaded_entry, {"path": "/b.png"}))
+    assert (meta["reason"], meta["limit_mb"]) == ("too_large", 1)
+
+
+@pytest.mark.parametrize(
+    "location",
+    [
+        "http://public.dm.files.1drv.com/x",
+        "https://127.0.0.1/x",
+        "https://[::1]/x",
+        "https://localhost/x",
+        "https://intern/x",
+        "https://user:pw@files.1drv.com/x",
+        "nicht-mal-eine-url",
+    ],
+)
+async def test_unsafe_download_link_refused(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, location: str) -> None:
+    aioclient_mock.get(ITEM, json=_meta())
+    aioclient_mock.get(CONTENT, status=HTTPStatus.FOUND, headers={"Location": location})
+
+    result = await _call(loaded_entry, {"path": "/Docs/notiz.txt"})
+
+    assert result["isError"] is True
+    assert aioclient_mock.call_count == 2  # Metadaten + content; der Link selbst wird nicht abgerufen
+    assert _audit(loaded_entry)["error"] == "invalid_response"
+
+
+@pytest.mark.parametrize(
+    ("path", "item_mock", "code"),
+    [
+        ("/", None, "is_folder"),
+        ("/Docs", {"json": {"id": "D", "name": "Docs", "folder": {"childCount": 1}}}, "is_folder"),
+        ("/fehlt.txt", {"status": HTTPStatus.NOT_FOUND}, "not_found"),
+    ],
+)
+async def test_errors(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, path: str, item_mock: dict[str, Any] | None, code: str
+) -> None:
+    if item_mock is not None:
+        aioclient_mock.get(_urls(path)[0], **item_mock)
+
+    result = await _call(loaded_entry, {"path": path})
+
+    assert result["isError"] is True
+    assert _audit(loaded_entry)["error"] == code
+
+
+async def test_download_host_not_found(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ITEM, json=_meta())
+    aioclient_mock.get(CONTENT, status=HTTPStatus.FOUND, headers={"Location": DOWNLOAD})
+    aioclient_mock.get(DOWNLOAD, status=HTTPStatus.NOT_FOUND)
+
+    result = await _call(loaded_entry, {"path": "/Docs/notiz.txt"})
+
+    assert result["isError"] is True
+    assert result["content"][0]["text"] == "File not found: /Docs/notiz.txt"
+
+
+@pytest.mark.parametrize(
+    ("arguments", "fragment"),
+    [
+        ({}, "path is required"),
+        ({"path": "/a/../b"}, "Invalid path"),
+        ({"path": "/x.txt", "offset": -1}, "offset must be"),
+        ({"path": "/x.txt", "offset": "5"}, "offset must be"),
+        ({"path": "/x.txt", "extra": 1}, "Unknown argument"),
+    ],
+)
+async def test_invalid_arguments(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, arguments: dict[str, Any], fragment: str
+) -> None:
+    result = await _call(loaded_entry, arguments)
+
+    assert result["isError"] is True
+    assert fragment in result["content"][0]["text"]
+    assert aioclient_mock.call_count == 0

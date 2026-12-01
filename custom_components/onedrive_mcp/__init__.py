@@ -1,29 +1,75 @@
-"""OneDrive MCP – Platzhalter (M0).
+"""OneDrive MCP: MCP-Server für ein persönliches Microsoft OneDrive, betrieben in Home Assistant (Stand M3).
 
-Diese Integration ist noch nicht funktionsfähig. Es existiert bewusst noch kein
-config_flow.py, kein OAuth2-Handling und kein HTTP-Endpunkt – das ist der erste
-Entwicklungsauftrag für Claude Code, siehe docs/START-PROMPT.md und SPEC.md.
+Ein Config-Entry je OneDrive mit eigenem Endpunkt ``/api/onedrive_mcp/<entry_id>/mcp``. Home Assistant prüft das
+Access-Token; die View lässt nur den für den Entry gewählten Benutzer zu (D3, D13). Graph-Zugriffe laufen über die
+OAuth2-Sitzung des Entries (D4); jeder Tool-Aufruf landet im Audit-Log (D9, D14).
 
-manifest.json setzt deshalb "config_flow": false. Sobald config_flow.py existiert,
-muss das auf true umgestellt werden (und "application_credentials" zu den
-Dependencies ergänzt werden, siehe SPEC.md Abschnitt 2).
+Fehler beim Token-Refresh übersetzt Home Assistant selbst: endgültig abgelehnt (HTTP 4xx) -> ConfigEntryAuthFailed
+und Reauth-Flow; vorübergehend (Netz, 429, 5xx) -> ConfigEntryNotReady mit automatischem Neuversuch.
 """
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.config_entry_oauth2_flow import OAuth2Session, async_get_config_entry_implementation
+from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
+
+from .client.graph import GraphClient
+from .const import CONF_ALLOWED_USER, DOMAIN
+from .http import McpView
+from .mcp.protocol import McpServer
+from .mcp.registry import ToolContext, build_tools, enabled_tools
+from .runtime import OneDriveMcpConfigEntry, RuntimeData
+from .storage import async_load_audit, async_remove_audit
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Wird erst mit M1 implementiert (OAuth2-Setup, HTTP-View registrieren)."""
-    raise NotImplementedError(
-        "onedrive_mcp ist erst ein Gerüst – Setup wird in M1 implementiert."
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Endpunkt einmal registrieren; er bedient alle Entries dieser Domain."""
+    hass.http.register_view(McpView())
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) -> bool:
+    """Token prüfen/erneuern, Graph-Client, Audit-Log und Tools aufbauen."""
+    allowed_user = entry.data.get(CONF_ALLOWED_USER)
+    if not isinstance(allowed_user, str) or not allowed_user:
+        # Entry aus 0.0.2 (M1) ohne erlaubten Benutzer: keine Migration (D13), Neu-Einrichtung nötig.
+        raise ConfigEntryError(translation_domain=DOMAIN, translation_key="missing_allowed_user")
+
+    implementation = await async_get_config_entry_implementation(hass, entry)
+    session = OAuth2Session(hass, entry, implementation)
+    # Erneuert ein abgelaufenes Access-Token mit dem Refresh-Token und speichert es im Entry.
+    await session.async_ensure_token_valid()
+
+    @callback
+    def _auth_failed() -> None:
+        entry.async_start_reauth(hass)
+
+    graph = GraphClient(session, on_auth_failed=_auth_failed)
+    audit = await async_load_audit(hass, entry.entry_id, lambda: entry.options)
+    tools = build_tools(ToolContext(graph=graph, audit=audit.audit, options=lambda: entry.options, executor=hass.async_add_executor_job))
+    integration = await async_get_integration(hass, DOMAIN)
+    server = McpServer(
+        name=DOMAIN,
+        version=str(integration.version),
+        # Je Nachricht gelesen: Tool-Schalter im Options-Flow wirken ohne Neuladen.
+        tools=lambda: enabled_tools(tools, entry.options),
     )
+    entry.runtime_data = RuntimeData(session=session, graph=graph, server=server, audit=audit)
+    return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Wird erst mit M1 implementiert."""
-    raise NotImplementedError(
-        "onedrive_mcp ist erst ein Gerüst – Unload wird in M1 implementiert."
-    )
+async def async_unload_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) -> bool:
+    """Audit-Log sofort speichern; der Endpunkt antwortet danach mit 404 (die View prüft den Zustand)."""
+    await entry.runtime_data.audit.async_flush()
+    return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) -> None:
+    """Audit-Log eines entfernten Entries löschen."""
+    await async_remove_audit(hass, entry.entry_id)

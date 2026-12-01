@@ -1,6 +1,7 @@
 """Constants for the OneDrive MCP integration.
 
-Gerüst (M0). Noch keine Implementierung – siehe SPEC.md und docs/OFFENE-PUNKTE.md.
+Stand M3: OAuth2, erlaubter Benutzer, Graph-Client, MCP-Endpunkt, Lese-Tools, Audit-Log, Options-Flow.
+``CONF_TOOLS_WITHOUT_CONFIRMATION`` ist ein Entwurf für M4 (Bestätigungscode, D8, D17).
 """
 
 from __future__ import annotations
@@ -16,13 +17,44 @@ DOMAIN: Final = "onedrive_mcp"
 # nicht /common/). Client-ID und -Secret werden vom Nutzer unter Einstellungen > Geräte & Dienste >
 # Application Credentials für diese Domain hinterlegt (D6, siehe docs/DECISIONS.md) - niemals im Code.
 OAUTH2_AUTHORIZE: Final = "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize"
-OAUTH2_TOKEN: Final = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"
+OAUTH2_TOKEN: Final = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token"  # noqa: S105 - URL, kein Secret
 GRAPH_BASE_URL: Final = "https://graph.microsoft.com/v1.0"
 OAUTH2_SCOPES: Final = ("Files.ReadWrite.All", "offline_access", "openid")
+# Zeitlimit für einen einzelnen Graph-Aufruf.
+GRAPH_TIMEOUT_S: Final = 30
+# Zeitlimit für das Herunterladen eines Dateiinhalts (bis zu 50 MB).
+DOWNLOAD_TIMEOUT_S: Final = 90
+# Drosselung durch Graph (HTTP 429/503 mit Retry-After, D16): höchstens so viele Versuche je Anfrage, und nur gewartet,
+# wenn Microsoft höchstens so lange Wartezeit verlangt; sonst sofort Fehler an Claude.
+GRAPH_MAX_ATTEMPTS: Final = 3
+GRAPH_MAX_RETRY_AFTER_S: Final = 30
+# Wartezeit, wenn Graph drosselt, aber kein (lesbares) Retry-After mitschickt.
+GRAPH_DEFAULT_RETRY_AFTER_S: Final = 5
 
-# --------------------------------------------------------------------------- entry data / options (Entwurf)
+DEFAULT_TITLE: Final = "OneDrive MCP"
 
-SECTION_SERVER: Final = "server"
+# --------------------------------------------------------------------------- MCP-Endpunkt und Tools
+
+# Obergrenze für einen Tool-Aufruf; reicht für mehrere Graph-Seiten inklusive Wartezeiten bei Drosselung.
+TOOL_CALL_TIMEOUT_S: Final = 120.0
+# onedrive_list (D15)
+LIST_DEFAULT_LIMIT: Final = 100
+LIST_MAX_LIMIT: Final = 1000
+# Einträge je Graph-Seite ($top) beim Auflisten und Suchen.
+LIST_PAGE_SIZE: Final = 200
+# onedrive_search (D19): Suchbegriff höchstens so lang.
+SEARCH_MAX_QUERY_CHARS: Final = 200
+# onedrive_download (D18): Text wird in Abschnitten dieser Länge geliefert (Parameter offset).
+TEXT_CHUNK_CHARS: Final = 200_000
+# Aus PDFs höchstens so viele Seiten bzw. Zeichen extrahieren.
+PDF_MAX_PAGES: Final = 500
+PDF_MAX_CHARS: Final = 2_000_000
+# onedrive_get_audit_log (D20)
+AUDIT_LOG_DEFAULT_LIMIT: Final = 50
+AUDIT_LOG_MAX_LIMIT: Final = 500
+
+# --------------------------------------------------------------------------- entry data / options
+
 # HA-Benutzer, dessen Access-Token der MCP-Endpunkt zulässt (analog gmx_mail_mcp D9); alle anderen 403.
 CONF_ALLOWED_USER: Final = "allowed_user"
 # Namen der eingeschalteten MCP-Tools (analog gmx_mail_mcp D12). Fehlt der Eintrag: nur Stufe READ an.
@@ -47,9 +79,13 @@ class Permission(StrEnum):
     DELETE = "delete"
 
 
-# --------------------------------------------------------------------------- Limits (Entwürfe, in M1 zu bestätigen)
+# --------------------------------------------------------------------------- Größenlimits für onedrive_download (D18)
 
-# Größte Datei, die eine Antwort direkt als Inhalt enthält (analog gmx_mail_mcp D14/D26); größere Dateien
-# werden abgelehnt oder referenziert statt eingebettet. Siehe docs/OFFENE-PUNKTE.md Punkt 5.
+# Textdateien: Standard 1 MB, einstellbar 1–50 MB (Options-Flow).
+CONF_MAX_TEXT_MB: Final = "max_text_mb"
+DEFAULT_MAX_TEXT_MB: Final = 1
+# Bilder und PDFs: Standard 10 MB, einstellbar 1–50 MB. Größere Dateien: nur Metadaten und Weblink.
+CONF_MAX_FILE_MB: Final = "max_file_mb"
 DEFAULT_MAX_FILE_MB: Final = 10
+MIN_LIMIT_MB: Final = 1
 MAX_FILE_MB: Final = 50

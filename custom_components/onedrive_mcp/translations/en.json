@@ -1,0 +1,81 @@
+{
+  "application_credentials": {
+    "description": "Enter the client ID and a client secret of your own Azure app registration (see the [setup guide]({docs_url})). Create it under [App registrations]({app_registrations_url}):\n\n1. Supported account types: **Personal Microsoft accounts only**.\n1. Platform **Web** with the redirect URI `{redirect_url}`.\n1. Delegated Microsoft Graph permission **Files.ReadWrite.All**.\n1. Under *Certificates & secrets*, create a client secret and paste its **value** (not its ID) below."
+  },
+  "config": {
+    "abort": {
+      "already_configured": "This OneDrive is already configured.",
+      "already_in_progress": "Configuration flow is already in progress.",
+      "cannot_connect": "Login succeeded, but Microsoft Graph could not be reached or did not return a OneDrive. Please try again later.",
+      "missing_configuration": "No application credentials are configured. Add the client ID and secret of your Azure app first.",
+      "reauth_successful": "Re-authentication was successful.",
+      "wrong_account": "You signed in with a different Microsoft account. Please sign in with the account whose OneDrive was configured."
+    },
+    "create_entry": {
+      "default": "Successfully signed in with Microsoft. The connection URL for Claude is shown under Configure."
+    },
+    "error": {
+      "invalid_user": "Please select an active Home Assistant user."
+    },
+    "initiate_flow": {
+      "user": "Sign in with Microsoft"
+    },
+    "step": {
+      "allowed_user": {
+        "title": "Allowed Home Assistant user",
+        "description": "Only this user's access tokens may use the MCP endpoint; all other users are rejected. Recommended: a dedicated user without administrator rights.",
+        "data": {
+          "allowed_user": "User"
+        },
+        "data_description": {
+          "allowed_user": "Create a long-lived access token as this user (Profile > Security) for Claude Code, or sign in as this user when adding the connector in claude.ai."
+        }
+      },
+      "pick_implementation": {
+        "data": {
+          "implementation": "Application credentials"
+        },
+        "data_description": {
+          "implementation": "The credentials of your Azure app to sign in with."
+        },
+        "title": "Pick authentication method"
+      },
+      "reauth_confirm": {
+        "description": "Access to your OneDrive has expired or was revoked. Please sign in with Microsoft again.",
+        "title": "Re-authenticate OneDrive MCP"
+      }
+    }
+  },
+  "exceptions": {
+    "missing_allowed_user": {
+      "message": "This entry was created by version 0.0.2 and has no allowed Home Assistant user. Delete it and add OneDrive MCP again."
+    }
+  },
+  "options": {
+    "error": {
+      "invalid_user": "Please select an active Home Assistant user.",
+      "invalid_tools": "Unknown tool selected.",
+      "out_of_range": "Value out of the allowed range."
+    },
+    "step": {
+      "init": {
+        "data": {
+          "allowed_user": "Allowed user",
+          "enabled_tools": "Enabled tools",
+          "audit_retention_days": "Keep audit log (days)",
+          "max_text_mb": "Maximum size of text files",
+          "max_file_mb": "Maximum size of images and PDFs"
+        },
+        "data_description": {
+          "allowed_user": "Only this user's access tokens may use the endpoint. A change applies at once and is recorded in the audit log.",
+          "enabled_tools": "Only enabled tools are visible to Claude and can be called. Default: read-only tools.",
+          "audit_retention_days": "1 to 365 days.",
+          "max_text_mb": "Larger text files are returned as metadata and web link only (1 to 50 MB).",
+          "max_file_mb": "Larger images and PDFs are returned as metadata and web link only (1 to 50 MB)."
+        },
+        "description": "**Connection URL:** `{url}`\n\n**claude.ai:** Add a custom connector with this URL and sign in as the allowed Home Assistant user.\n\n**Claude Code:** As the allowed user, create a long-lived access token (Profile > Security), then run:\n\n`{claude_code}`\n\nAll settings take effect immediately.",
+        "title": "MCP access and tools"
+      }
+    }
+  }
+}

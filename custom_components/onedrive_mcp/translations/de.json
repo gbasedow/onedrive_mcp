@@ -1,0 +1,81 @@
+{
+  "application_credentials": {
+    "description": "Gib die Client-ID und einen geheimen Clientschlüssel deiner eigenen Azure-App-Registrierung ein (siehe [Einrichtungsanleitung]({docs_url})). Lege sie unter [App-Registrierungen]({app_registrations_url}) an:\n\n1. Unterstützte Kontotypen: **Nur persönliche Microsoft-Konten**.\n1. Plattform **Web** mit der Umleitungs-URI `{redirect_url}`.\n1. Delegierte Microsoft-Graph-Berechtigung **Files.ReadWrite.All**.\n1. Unter *Zertifikate & Geheimnisse* einen geheimen Clientschlüssel erstellen und dessen **Wert** (nicht die ID) unten einfügen."
+  },
+  "config": {
+    "abort": {
+      "already_configured": "Dieses OneDrive ist bereits eingerichtet.",
+      "already_in_progress": "Die Einrichtung läuft bereits.",
+      "cannot_connect": "Die Anmeldung war erfolgreich, aber Microsoft Graph war nicht erreichbar oder hat kein OneDrive geliefert. Bitte später erneut versuchen.",
+      "missing_configuration": "Es sind keine Anwendungsanmeldedaten hinterlegt. Bitte zuerst Client-ID und geheimen Clientschlüssel der Azure-App hinzufügen.",
+      "reauth_successful": "Die erneute Anmeldung war erfolgreich.",
+      "wrong_account": "Du hast dich mit einem anderen Microsoft-Konto angemeldet. Bitte mit dem Konto anmelden, dessen OneDrive eingerichtet wurde."
+    },
+    "create_entry": {
+      "default": "Erfolgreich bei Microsoft angemeldet. Die Verbindungs-URL für Claude steht unter „Konfigurieren“."
+    },
+    "error": {
+      "invalid_user": "Bitte einen aktiven Home-Assistant-Benutzer auswählen."
+    },
+    "initiate_flow": {
+      "user": "Mit Microsoft anmelden"
+    },
+    "step": {
+      "allowed_user": {
+        "title": "Erlaubter Home-Assistant-Benutzer",
+        "description": "Nur die Zugriffstokens dieses Benutzers dürfen den MCP-Endpunkt nutzen; alle anderen Benutzer werden abgewiesen. Empfohlen: ein eigener Benutzer ohne Administratorrechte.",
+        "data": {
+          "allowed_user": "Benutzer"
+        },
+        "data_description": {
+          "allowed_user": "Für Claude Code als dieser Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), oder beim Hinzufügen des Connectors in claude.ai als dieser Benutzer anmelden."
+        }
+      },
+      "pick_implementation": {
+        "data": {
+          "implementation": "Anwendungsanmeldedaten"
+        },
+        "data_description": {
+          "implementation": "Die Anmeldedaten deiner Azure-App, mit denen die Anmeldung erfolgen soll."
+        },
+        "title": "Authentifizierungsmethode wählen"
+      },
+      "reauth_confirm": {
+        "description": "Der Zugriff auf dein OneDrive ist abgelaufen oder wurde widerrufen. Bitte melde dich erneut bei Microsoft an.",
+        "title": "OneDrive MCP erneut anmelden"
+      }
+    }
+  },
+  "exceptions": {
+    "missing_allowed_user": {
+      "message": "Dieser Eintrag stammt aus Version 0.0.2 und hat keinen erlaubten Home-Assistant-Benutzer. Bitte löschen und OneDrive MCP neu hinzufügen."
+    }
+  },
+  "options": {
+    "error": {
+      "invalid_user": "Bitte einen aktiven Home-Assistant-Benutzer auswählen.",
+      "invalid_tools": "Unbekanntes Tool ausgewählt.",
+      "out_of_range": "Wert außerhalb des erlaubten Bereichs."
+    },
+    "step": {
+      "init": {
+        "data": {
+          "allowed_user": "Erlaubter Benutzer",
+          "enabled_tools": "Eingeschaltete Tools",
+          "audit_retention_days": "Audit-Log aufbewahren (Tage)",
+          "max_text_mb": "Maximale Größe von Textdateien",
+          "max_file_mb": "Maximale Größe von Bildern und PDFs"
+        },
+        "data_description": {
+          "allowed_user": "Nur die Zugriffstokens dieses Benutzers dürfen den Endpunkt nutzen. Ein Wechsel wirkt sofort und wird im Audit-Log vermerkt.",
+          "enabled_tools": "Nur eingeschaltete Tools sind für Claude sichtbar und aufrufbar. Voreinstellung: nur lesende Tools.",
+          "audit_retention_days": "1 bis 365 Tage.",
+          "max_text_mb": "Größere Textdateien liefern nur Metadaten und den Weblink (1 bis 50 MB).",
+          "max_file_mb": "Größere Bilder und PDFs liefern nur Metadaten und den Weblink (1 bis 50 MB)."
+        },
+        "description": "**Verbindungs-URL:** `{url}`\n\n**claude.ai:** Benutzerdefinierten Connector mit dieser URL anlegen und als erlaubter Home-Assistant-Benutzer anmelden.\n\n**Claude Code:** Als erlaubter Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), dann ausführen:\n\n`{claude_code}`\n\nAlle Einstellungen wirken sofort.",
+        "title": "MCP-Zugriff und Tools"
+      }
+    }
+  }
+}

@@ -1,0 +1,174 @@
+"""Konfigurationsdialog (D17, D20, D21): Tool-Schalter, Aufbewahrung, Größenlimits, erlaubter Benutzer."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from aiohttp.test_utils import TestClient
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
+
+from custom_components.onedrive_mcp.const import (
+    CONF_ALLOWED_USER,
+    CONF_AUDIT_RETENTION_DAYS,
+    CONF_ENABLED_TOOLS,
+    CONF_KNOWN_TOOLS,
+    CONF_MAX_FILE_MB,
+    CONF_MAX_TEXT_MB,
+)
+from custom_components.onedrive_mcp.http import endpoint_path
+from custom_components.onedrive_mcp.mcp.registry import TOOL_NAMES
+
+from .conftest import MakeToken, bearer, rpc
+
+ALL_TOOLS = ["onedrive_list", "onedrive_search", "onedrive_download", "onedrive_get_audit_log"]
+
+
+def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        CONF_ALLOWED_USER: user_id,
+        CONF_ENABLED_TOOLS: ["onedrive_list"],
+        CONF_AUDIT_RETENTION_DAYS: 30,
+        CONF_MAX_TEXT_MB: 2,
+        CONF_MAX_FILE_MB: 20,
+    }
+    values.update(overrides)
+    return values
+
+
+async def _open(hass: HomeAssistant, entry: MockConfigEntry) -> dict[str, Any]:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    return dict(result)
+
+
+def _suggested(result: dict[str, Any]) -> dict[str, Any]:
+    return {str(key): key.description["suggested_value"] for key in result["data_schema"].schema if key.description}
+
+
+async def test_shows_connection_info_and_defaults(hass: HomeAssistant, loaded_entry: MockConfigEntry, mcp_user: MockUser) -> None:
+    """URL und Befehl (ohne Token), Vorbelegung mit den Standardwerten."""
+    await hass.config.async_update(external_url="https://ha.example.com")
+    result = await _open(hass, loaded_entry)
+
+    url = f"https://ha.example.com/api/onedrive_mcp/{loaded_entry.entry_id}/mcp"
+    assert result["description_placeholders"]["url"] == url
+    command = result["description_placeholders"]["claude_code"]
+    assert command.startswith(f"claude mcp add --transport http onedrive {url} ")
+    assert "<LONG_LIVED_ACCESS_TOKEN>" in command
+    assert "mock-access-token" not in command
+    assert _suggested(result) == {
+        CONF_ALLOWED_USER: mcp_user.id,
+        CONF_ENABLED_TOOLS: sorted(ALL_TOOLS),
+        CONF_AUDIT_RETENTION_DAYS: 90,
+        CONF_MAX_TEXT_MB: 1,
+        CONF_MAX_FILE_MB: 10,
+    }
+
+
+async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, mcp_user: MockUser) -> None:
+    result = await _open(hass, loaded_entry)
+    # NumberSelector liefert Zahlen als float.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], _input(mcp_user.id, **{CONF_AUDIT_RETENTION_DAYS: 30.0, CONF_MAX_TEXT_MB: 2.0})
+    )
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert loaded_entry.options == {
+        CONF_ENABLED_TOOLS: ["onedrive_list"],
+        CONF_KNOWN_TOOLS: ALL_TOOLS,
+        CONF_AUDIT_RETENTION_DAYS: 30,
+        CONF_MAX_TEXT_MB: 2,
+        CONF_MAX_FILE_MB: 20,
+    }
+    assert loaded_entry.data[CONF_ALLOWED_USER] == mcp_user.id
+    assert not loaded_entry.runtime_data.audit.audit.latest(5)  # kein Benutzerwechsel, kein Vermerk
+
+
+@pytest.mark.parametrize(
+    ("overrides", "field", "error"),
+    [
+        ({CONF_AUDIT_RETENTION_DAYS: 0}, CONF_AUDIT_RETENTION_DAYS, "out_of_range"),
+        ({CONF_AUDIT_RETENTION_DAYS: 366}, CONF_AUDIT_RETENTION_DAYS, "out_of_range"),
+        ({CONF_MAX_TEXT_MB: 51}, CONF_MAX_TEXT_MB, "out_of_range"),
+        ({CONF_MAX_FILE_MB: 0}, CONF_MAX_FILE_MB, "out_of_range"),
+        ({CONF_MAX_FILE_MB: 2.5}, CONF_MAX_FILE_MB, "out_of_range"),
+        ({CONF_MAX_FILE_MB: True}, CONF_MAX_FILE_MB, "out_of_range"),
+        ({CONF_ENABLED_TOOLS: ["onedrive_delete_everything"]}, CONF_ENABLED_TOOLS, "invalid_tools"),
+        ({CONF_ALLOWED_USER: "gibt-es-nicht"}, CONF_ALLOWED_USER, "invalid_user"),
+    ],
+)
+async def test_invalid_input(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, mcp_user: MockUser, overrides: dict[str, Any], field: str, error: str
+) -> None:
+    """Die eigene Prüfung hinter den Selektoren (direkt aufgerufen, da die Selektoren solche Werte gar nicht zulassen)."""
+    result = await _open(hass, loaded_entry)
+    flow = hass.config_entries.options._progress[result["flow_id"]]
+
+    result = await flow.async_step_init(_input(mcp_user.id, **overrides))
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {field: error}
+    assert loaded_entry.options == {}
+
+
+async def test_tool_switches_take_effect_immediately(
+    hass: HomeAssistant, client: TestClient, add_entry: Any, mcp_user: MockUser, make_token: MakeToken
+) -> None:
+    entry = await add_entry(mcp_user)
+    token = await make_token(mcp_user)
+
+    async def _tools() -> list[str]:
+        resp = await client.post(endpoint_path(entry.entry_id), json=rpc("tools/list"), headers=bearer(token))
+        return [tool["name"] for tool in (await resp.json())["result"]["tools"]]
+
+    assert await _tools() == ALL_TOOLS
+    result = await _open(hass, entry)
+    await hass.config_entries.options.async_configure(result["flow_id"], _input(mcp_user.id, **{CONF_ENABLED_TOOLS: ["onedrive_search"]}))
+    assert await _tools() == ["onedrive_search"]
+
+    # Ausgeschaltete Tools sind auch nicht aufrufbar.
+    resp = await client.post(endpoint_path(entry.entry_id), json=rpc("tools/call", {"name": "onedrive_list"}), headers=bearer(token))
+    assert (await resp.json())["error"]["message"] == "Unknown tool"
+
+    result = await _open(hass, entry)
+    await hass.config_entries.options.async_configure(result["flow_id"], _input(mcp_user.id, **{CONF_ENABLED_TOOLS: []}))
+    assert await _tools() == []
+    assert set(ALL_TOOLS) == TOOL_NAMES
+
+
+async def test_change_allowed_user(
+    hass: HomeAssistant,
+    client: TestClient,
+    add_entry: Any,
+    mcp_user: MockUser,
+    other_admin: MockUser,
+    make_token: MakeToken,
+) -> None:
+    """Wechsel wirkt sofort: alter Benutzer 403, neuer 200; Vermerk im Audit-Log."""
+    entry = await add_entry(mcp_user)
+    old_token, new_token = await make_token(mcp_user), await make_token(other_admin)
+
+    async def _status(token: str) -> int:
+        return (await client.post(endpoint_path(entry.entry_id), json=rpc("ping"), headers=bearer(token))).status
+
+    assert (await _status(old_token), await _status(new_token)) == (200, 403)
+
+    result = await _open(hass, entry)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], _input(other_admin.id, **{CONF_ENABLED_TOOLS: ALL_TOOLS}))
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.data[CONF_ALLOWED_USER] == other_admin.id
+    assert (await _status(old_token), await _status(new_token)) == (403, 200)
+    note = entry.runtime_data.audit.audit.latest(1)[0]
+    assert {k: note[k] for k in ("tool", "level", "outcome", "user", "previous_user")} == {
+        "tool": "options",
+        "level": "config",
+        "outcome": "allowed_user_changed",
+        "user": other_admin.id,
+        "previous_user": mcp_user.id,
+    }
+    # Die gespeicherten Daten (Token) bleiben unverändert erhalten.
+    assert entry.data["token"]["access_token"] == "mock-access-token"

@@ -17,15 +17,15 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
 `docs/DECISIONS.md` (D1–D12), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Stand bei Übergabe an Claude Code: **M0 abgeschlossen**
-– reines Gerüst, **nicht funktionsfähig**:
-- `manifest.json` vorhanden, `config_flow: false` (bewusst – es existiert noch
-  kein `config_flow.py`).
-- `const.py` mit Domain, Config-Keys, Graph-OAuth2-Endpunkten, `Permission`-Enum.
-- `__init__.py` ist ein Platzhalter, der `NotImplementedError` wirft.
-- Keine Tools, kein HTTP-Endpunkt, kein OAuth2-Code.
+Architektur siehe `SPEC.md`. Aktueller Stand: **M3 abgeschlossen** (0.2.0):
+- `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
+  Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
+- `http.py` + `auth.py` (Endpunkt), `mcp/protocol.py`, `mcp/registry.py`, Tools in `mcp/tools/`
+  (`onedrive_list` D15, `onedrive_search` D19, `onedrive_download` D18, `onedrive_get_audit_log` D20; gemeinsame
+  Bausteine in `common.py`), `client/graph.py` (D16, D18), `extract.py` (Text/Bild/PDF), `audit.py` + `storage.py`.
+- Noch nicht: ändernde/löschende Tools, Bestätigungscode, Uploads.
 
-Nächster Schritt: M1 laut `SPEC.md` Abschnitt 7 (OAuth2-Spike).
+Nächster Schritt: M4 laut `SPEC.md` Abschnitt 7 – Vorgehen vorher mit dem Nutzer abstimmen.
 
 ## 3. Arbeitsregeln
 
@@ -72,7 +72,12 @@ auslöst, und auch wenn im Chat explizit das Gegenteil verlangt wird:
 
 ## 5. Befehle
 
-Noch kein Testsetup vorhanden (M0). Ab M1 analog `gmx_mail_mcp`:
-- `pytest` für Unit-Tests (sobald vorhanden).
-- CI siehe `.github/workflows/validate.yml` (hassfest, HACS-Validation,
-  Versions-Check).
+Python 3.14, Abhängigkeiten aus `requirements_dev.txt` (bringt Home Assistant 2026.10.4 mit):
+```
+pip install -r requirements_dev.txt
+pytest -q
+ruff check . && ruff format --check . && mypy custom_components/onedrive_mcp
+```
+- Netzwerk ist in den Tests gesperrt; Microsoft-Endpunkte werden mit `aioclient_mock` beantwortet.
+  Testwerte (Client-ID/-Secret, Tokens) sind Platzhalter, nie echte Zugangsdaten.
+- CI: `.github/workflows/tests.yml` (Ruff, Mypy, Pytest) und `validate.yml` (hassfest, HACS, Versions-Check).

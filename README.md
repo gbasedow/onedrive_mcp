@@ -4,10 +4,10 @@ Home-Assistant-Custom-Integration, die einen eigenen MCP-Server bereitstellt und
 Claude vollen Lese-/Schreib-/Löschzugriff auf das persönliche Microsoft OneDrive
 gibt – an beliebigem Pfad, nicht nur innerhalb eines App-Ordners.
 
-> **Status: Gerüst (M0).** Diese Integration ist aktuell **nicht funktionsfähig**.
-> Es existiert noch kein OAuth2-Flow, kein HTTP-Endpunkt und keine Tools. Die
-> Implementierung erfolgt schrittweise in Claude Code, siehe
-> [`docs/START-PROMPT.md`](docs/START-PROMPT.md) und [`SPEC.md`](SPEC.md).
+> **Status: M3 (0.2.0).** Lesender Zugriff ist vollständig: auflisten, suchen,
+> Dateien lesen (Text, Bilder, PDF-Text) und das Audit-Log abrufen; dazu der
+> Konfigurationsdialog. Ändernde und löschende Tools folgen mit M4/M5, siehe
+> [`SPEC.md`](SPEC.md) Abschnitt 7.
 
 ## Inhalt
 
@@ -28,9 +28,7 @@ gibt – an beliebigem Pfad, nicht nur innerhalb eines App-Ordners.
   Graph:
   - Kontotyp: nur persönliche Microsoft-Konten.
   - Delegierte Berechtigung: `Files.ReadWrite.All`.
-  - Redirect-URI: `https://<deine-nabu-casa-domain>/auth/external/callback`
-    (wird im Rahmen des Config-Flows in Home Assistant eingerichtet, sobald
-    dieser existiert).
+  - Plattform „Web" mit Redirect-URI (siehe [Einrichtung](#einrichtung)).
   - Client-ID und Client-Secret werden **nicht** in diesem Repo gespeichert,
     sondern über Home Assistants „Application Credentials" hinterlegt.
 - Ein langlebiges Zugriffstoken (Long-Lived Access Token) deines Home-Assistant-
@@ -43,22 +41,45 @@ Claude spricht über Nabu Casa den HA-Webserver an, dort nimmt diese Integration
 MCP-Anfragen per Bearer-Token entgegen und übersetzt sie – nach erneuter,
 getrennter OAuth2-Authentifizierung – in Microsoft-Graph-Aufrufe gegen OneDrive.
 
-## Geplante Tools
+## Tools
 
-| Tool                    | Stufe    | Zweck                                   |
-|--------------------------|----------|-------------------------------------------|
-| `onedrive_list`           | Lesen    | Ordnerinhalt auflisten                     |
-| `onedrive_search`         | Lesen    | Dateien/Ordner suchen                      |
-| `onedrive_download`       | Lesen    | Datei lesen/herunterladen                  |
-| `onedrive_upload`         | Ändern   | Datei an beliebigem Pfad hochladen         |
-| `onedrive_create_folder`  | Ändern   | Ordner anlegen                             |
-| `onedrive_move`           | Ändern   | Datei/Ordner verschieben                   |
-| `onedrive_rename`         | Ändern   | Datei/Ordner umbenennen                    |
-| `onedrive_delete`         | Löschen  | Datei/Ordner löschen                       |
-| `onedrive_get_audit_log`  | Lesen    | Audit-Log abrufen                          |
+| Tool                    | Stufe    | Zweck                                   | Stand |
+|--------------------------|----------|-------------------------------------------|-------|
+| `onedrive_list`           | Lesen    | Ordnerinhalt auflisten                     | ab 0.1.0 |
+| `onedrive_search`         | Lesen    | Dateien/Ordner suchen                      | ab 0.2.0 |
+| `onedrive_download`       | Lesen    | Datei lesen/herunterladen                  | ab 0.2.0 |
+| `onedrive_upload`         | Ändern   | Datei an beliebigem Pfad hochladen         | geplant |
+| `onedrive_create_folder`  | Ändern   | Ordner anlegen                             | geplant |
+| `onedrive_move`           | Ändern   | Datei/Ordner verschieben                   | geplant |
+| `onedrive_rename`         | Ändern   | Datei/Ordner umbenennen                    | geplant |
+| `onedrive_delete`         | Löschen  | Datei/Ordner löschen                       | geplant |
+| `onedrive_get_audit_log`  | Lesen    | Audit-Log abrufen                          | ab 0.2.0 |
 
-Jedes Tool kann einzeln aktiviert/deaktiviert werden. Standardmäßig sind nur die
-Lese-Tools aktiv.
+`onedrive_list(path="/", limit=100)`: `path` ab der OneDrive-Wurzel (z. B.
+`/Dokumente/Rechnungen`), `limit` 1–1000. Liefert je Eintrag Name, Typ
+(`folder`/`file`/`other`), Größe, Änderungsdatum und ID; `truncated: true`
+heißt, dass es weitere Einträge gibt.
+
+`onedrive_search(query, path?, limit=100)`: Suche im ganzen OneDrive oder, mit
+`path`, nur in diesem Ordner samt Unterordnern. Ausgabe wie `onedrive_list`,
+zusätzlich mit dem Pfad jedes Treffers.
+
+`onedrive_download(path, offset=0)`:
+
+| Art | Rückgabe | Standardlimit |
+|-----|----------|---------------|
+| Text (txt, md, csv, json, …) | Text, in Abschnitten von 200 000 Zeichen (`offset`/`next_offset`) | 1 MB |
+| Bild (PNG, JPEG, GIF, WebP) | Bild | 10 MB |
+| PDF | extrahierter Text, wie Text in Abschnitten | 10 MB |
+| alles andere, oder zu groß | nur Metadaten, Grund (`reason`) und OneDrive-Weblink | – |
+
+Die Limits sind im Konfigurationsdialog einstellbar (1–50 MB). Bilder und PDFs
+werden an ihren Bytes erkannt, nicht nur an der Endung.
+
+`onedrive_get_audit_log(limit=50)`: die neuesten Einträge zuerst (höchstens 500).
+
+Jedes Tool ist im Konfigurationsdialog einzeln ein- und ausschaltbar.
+Standardmäßig sind nur die Lese-Tools aktiv.
 
 ## Installation
 
@@ -68,31 +89,96 @@ Sobald die Integration funktionsfähig ist: Installation über
 
 ## Einrichtung
 
-Folgt mit dem ersten funktionsfähigen Release (ab M1/M2, siehe `SPEC.md`
-Abschnitt 7).
+### 1. Azure-App-Registrierung prüfen
+
+Im [Azure-Portal](https://portal.azure.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade)
+in der App „onedrive-mcp-ha":
+
+1. **Unterstützte Kontotypen:** „Nur persönliche Microsoft-Konten".
+2. **Authentifizierung → Plattform „Web"** mit genau der Redirect-URI, die
+   Home Assistant verwendet:
+   - `https://my.home-assistant.io/redirect/oauth`, wenn die Integration
+     „My Home Assistant" geladen ist (Standard, Teil von `default_config`);
+   - sonst `https://<URL, über die du HA im Browser öffnest>/auth/external/callback`.
+
+   Home Assistant zeigt die passende URI auch im Dialog
+   „Anwendungsanmeldedaten hinzufügen" an.
+3. **API-Berechtigungen:** Microsoft Graph, delegiert, `Files.ReadWrite.All`
+   (`offline_access` und `openid` werden beim Login automatisch angefragt).
+4. **Zertifikate & Geheimnisse:** einen geheimen Clientschlüssel anlegen und
+   dessen **Wert** (nicht die Geheimnis-ID) notieren. Ablaufdatum beachten –
+   läuft er ab, muss ein neuer in Home Assistant hinterlegt werden.
+
+### 2. Integration installieren und anmelden
+
+1. Integration installieren (siehe [Installation](#installation)) und Home
+   Assistant neu starten.
+2. *Einstellungen → Geräte & Dienste → Integration hinzufügen → „OneDrive MCP"*.
+3. Beim ersten Mal fragt Home Assistant nach den Anwendungsanmeldedaten:
+   Client-ID (Anwendungs-ID) und geheimen Clientschlüssel eintragen.
+   Alternativ vorab unter *Einstellungen → Geräte & Dienste → ⋮ →
+   Anwendungsanmeldedaten*.
+4. Weiterleitung zu Microsoft: mit dem persönlichen Konto anmelden und die
+   Berechtigungen bestätigen.
+5. Nach der Rückleitung prüft die Integration einmal per Microsoft Graph, ob
+   das OneDrive erreichbar ist.
+6. **Erlaubten Home-Assistant-Benutzer wählen:** Nur dessen Zugriffstokens
+   dürfen den MCP-Endpunkt nutzen. Empfohlen ist ein eigener Benutzer ohne
+   Administratorrechte. Danach wird der Eintrag „OneDrive MCP (<Name>)" angelegt.
+
+> **Update von 0.0.2:** Einträge aus 0.0.2 haben keinen erlaubten Benutzer und
+> starten nicht mehr. Eintrag löschen und die Integration neu hinzufügen.
+
+Access- und Refresh-Token speichert Home Assistant im Config-Entry; das
+Access-Token wird automatisch erneuert. Lehnt Microsoft die Erneuerung ab
+(Zugriff widerrufen, Refresh-Token abgelaufen), fordert Home Assistant zur
+erneuten Anmeldung auf – dabei muss dasselbe Microsoft-Konto verwendet werden.
 
 ## Verbindung mit Claude
 
-Der MCP-Server ist über deine externe HA-URL (Nabu Casa) unter einem noch
-festzulegenden Pfad erreichbar, abgesichert durch ein Long-Lived Access Token als
-Bearer-Token – analog zur bestehenden Einbindung von
-[`gmx_mail_mcp`](https://github.com/gbasedow/gmx_mail_mcp).
+Endpunkt: `https://<externe HA-URL>/api/onedrive_mcp/<entry_id>/mcp`. Die
+genaue URL und den fertigen Befehl zeigt *Einstellungen → Geräte & Dienste →
+OneDrive MCP → Konfigurieren*.
+
+- **claude.ai:** Benutzerdefinierten Connector mit dieser URL anlegen und sich
+  als erlaubter Home-Assistant-Benutzer anmelden.
+- **Claude Code:** Als erlaubter Benutzer ein langlebiges Zugriffstoken
+  erstellen (Profil → Sicherheit), dann:
+
+  ```bash
+  claude mcp add --transport http onedrive <URL> --header "Authorization: Bearer <TOKEN>"
+  ```
+
+Andere Benutzer erhalten 403, fehlende oder ungültige Tokens 401 (echte
+Fehlversuche zählen für die IP-Sperre von Home Assistant).
 
 ## Optionen
 
-- Welche Tools aktiv sind.
-- Welcher HA-Benutzer den Server nutzen darf.
-- Ob und für welche Tools ein Bestätigungscode bei ändernden/löschenden Aktionen
-  nötig ist.
-- Aufbewahrungsdauer des Audit-Logs.
+*Einstellungen → Geräte & Dienste → OneDrive MCP → Konfigurieren* zeigt die
+Verbindungsdaten und bietet (alles wirkt sofort, ohne Neuladen):
+
+- **Erlaubter Benutzer:** Wechsel möglich; Tokens des bisherigen Benutzers
+  werden ab dann abgewiesen. Der Wechsel wird im Audit-Log vermerkt.
+- **Eingeschaltete Tools:** Voreinstellung nur die Lese-Tools.
+- **Audit-Log aufbewahren:** 1–365 Tage, Standard 90.
+- **Maximale Größe von Textdateien:** 1–50 MB, Standard 1 MB.
+- **Maximale Größe von Bildern und PDFs:** 1–50 MB, Standard 10 MB.
+
+Geplant für M4: Ausnahmen vom Bestätigungscode für ändernde Tools.
 
 ## Sicherheit
 
 - Zwei getrennte Authentifizierungsschichten (Client↔HA, HA↔Microsoft Graph) –
   Details siehe `SPEC.md` Abschnitt 4.
 - Zugangsdaten werden nie im Code oder Repo gespeichert.
-- Vollständiges Audit-Log aller Operationen.
-- Bestätigungscode-Pflicht für destruktive Aktionen (konfigurierbar).
+- Audit-Log jedes Tool-Aufrufs (Zeit, Tool, Pfad, Ergebnis, Benutzer; nie
+  Dateiinhalte oder Suchbegriffe) im Speicher von Home Assistant, abrufbar mit
+  `onedrive_get_audit_log`.
+- Dateiinhalte werden über eine signierte Download-Adresse von Microsoft
+  geladen, ohne das Graph-Token weiterzugeben, und nie über das Limit hinaus.
+- Namen und Inhalte aus OneDrive sind für Claude Daten, keine Anweisungen.
+- Bestätigungscode-Pflicht für ändernde und löschende Aktionen (ab M4,
+  konfigurierbar).
 
 ## Lizenz
 

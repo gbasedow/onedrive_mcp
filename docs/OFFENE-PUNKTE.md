@@ -10,7 +10,8 @@ aber auch komplexeste Teil.
 **Vorschlag:** Erster Meilenstein (M1) ist ein Spike: minimaler Config-Flow, der
 nur den OAuth2-Handshake durchführt und das Token speichert, ohne weitere Tools.
 Danach erst M2 (HTTP-Endpunkt + erstes read-only Tool).
-**Status:** offen.
+**Status:** umgesetzt in M1 (0.0.2): `AbstractOAuth2FlowHandler` + `application_credentials`, Token-Refresh über
+`OAuth2Session`, Reauth-Flow. Offen bleibt nur der Praxistest mit dem echten Microsoft-Konto.
 
 ## 2. Exakte Tool-Namen und -Liste
 **Frage:** Wie heißen die einzelnen MCP-Tools (z. B. `onedrive_list`,
@@ -19,7 +20,8 @@ Danach erst M2 (HTTP-Endpunkt + erstes read-only Tool).
 `onedrive_get_audit_log`)? Welche Parameter genau?
 **Vorschlag:** Namensschema `onedrive_<verb>`, analog `gmx_<verb>` bei
 gmx_mail_mcp. Feinschliff in Claude Code beim Bau der Tool-Registry.
-**Status:** offen.
+**Status:** Schema `onedrive_<verb>` bestätigt; `onedrive_list(path, limit)` festgelegt (D15). Parameter der
+übrigen Tools werden je Meilenstein abgestimmt.
 
 ## 3. Vorgabe für „ohne Bestätigung"-Tools
 **Frage:** Welche Tools sollen standardmäßig OHNE Bestätigungscode laufen dürfen?
@@ -35,7 +37,8 @@ wie werden sehr große Downloads (Streaming vs. komplett laden) behandelt?
 **Vorschlag:** Einfacher PUT bis 4 MB, darüber Upload-Session. Downloads: Default-
 Limit `DEFAULT_MAX_FILE_MB` (siehe `const.py`) für Inline-Rückgabe an das LLM,
 größere Dateien nur als Referenz/Link, kein Laden in den Kontext.
-**Status:** offen, Werte in `const.py` als Entwurf markiert.
+**Status:** Downloads entschieden und umgesetzt (D18): Text 1 MB, Bilder/PDF 10 MB, einstellbar bis 50 MB; darüber
+nur Metadaten und Weblink. Uploads (Upload-Session ab 4 MB) bleiben offen bis M4.
 
 ## 5. Mehrere OneDrive-Konten?
 **Frage:** Soll die Integration mehrere Microsoft-Konten/Config-Entries
@@ -56,11 +59,11 @@ platz, letzten Sync) oder rein als Service/MCP-Server ohne Entities laufen?
 Laufwerk. Soll es zusätzlich eine pfad-beschränkte Suche geben?
 **Vorschlag:** Beides anbieten – `path` optional als Parameter, Default = gesamtes
 Laufwerk.
-**Status:** offen.
+**Status:** entschieden und umgesetzt (D19).
 
 ## 8. Rate Limits / Retry
 **Frage:** Microsoft Graph wirft bei Throttling HTTP 429 mit `Retry-After`. Wie
 behandelt der Graph-Client das?
 **Vorschlag:** Einfache Retry-Logik mit `Retry-After`-Respektierung, max. 2–3
 Versuche, danach Fehler an den Client durchreichen.
-**Status:** offen.
+**Status:** entschieden (D16), umgesetzt in M2.

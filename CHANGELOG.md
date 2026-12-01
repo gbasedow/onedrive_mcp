@@ -10,5 +10,50 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
 - `hacs.json`, `.gitignore`, `LICENSE` (MIT)
 
+## [0.2.0] - 2026-12-01
+
+M3: lesender Zugriff vollständig, Konfigurationsdialog.
+
+### Hinzugefügt
+- `onedrive_download(path, offset)`: Text, Bilder, PDF-Text; Größenlimits; Download ohne Token-Weitergabe (D18).
+- `onedrive_search(query, path, limit)`: ganzes Laufwerk oder ab Ordner (D19).
+- `onedrive_get_audit_log(limit)` (D20).
+- Konfigurationsdialog: Tool-Schalter, Audit-Aufbewahrung, Größenlimits, Wechsel des erlaubten Benutzers (D21).
+- Abhängigkeit `pypdf==7.1.1`.
+
+### Geändert
+- Der erlaubte Benutzer wird je Anfrage aus den Entry-Daten gelesen (Wechsel wirkt sofort).
+- Planung: Options-Flow schrittweise ab M3 (D17).
+
+## [0.1.0] - 2026-11-30
+
+M2: MCP-Endpunkt und erstes Tool.
+
+### Hinzugefügt
+- MCP-Endpunkt `POST /api/onedrive_mcp/<entry_id>/mcp` (JSON-RPC 2.0, Streamable HTTP, zustandslos):
+  HA-Bearer-Token, nur der erlaubte Benutzer, Transport-Prüfungen; Logik aus gmx_mail_mcp übernommen.
+- Config-Flow-Schritt „Erlaubter Home-Assistant-Benutzer" (D13); Options-Dialog mit Verbindungs-URL und Befehl.
+- Tool `onedrive_list(path, limit)` (D15).
+- Graph-Client mit Pfadprüfung, Host-Schutz, 401-Token-Erneuerung und Drosselungs-Wiederholung (D16).
+- Minimales Audit-Log jedes Tool-Aufrufs (D14).
+
+### Geändert (Breaking)
+- Einträge aus 0.0.2 haben keinen erlaubten Benutzer und starten nicht mehr: löschen und neu einrichten (D13).
+
+## [0.0.2] - 2026-11-30
+
+M1 (OAuth2-Spike).
+
+### Hinzugefügt
+- `config_flow.py`: Microsoft-Login per OAuth2 (`/consumers/`, Scope `Files.ReadWrite.All offline_access openid`)
+  über `config_entry_oauth2_flow`; Prüfung per `GET /me/drive`, Laufwerks-ID als eindeutige Kennung; Reauth-Flow
+  (nur mit demselben Konto).
+- `application_credentials.py`: Autorisierungsserver und Hinweistext inkl. der zu registrierenden Redirect-URI.
+- Setup prüft bzw. erneuert das gespeicherte Token; Fehler führen zu Reauth (abgelehnt) oder Neuversuch (vorübergehend).
+- Übersetzungen (de, en), Tests (`pytest`), CI-Workflow `tests.yml` (Ruff, Mypy, Pytest).
+
+### Geändert
+- `manifest.json`: `config_flow: true`, Abhängigkeit `application_credentials`.
+
 ## [0.0.1] - 2026-11-30
 - Repo angelegt, Architektur mit Claude geplant (siehe `docs/DECISIONS.md`)
