@@ -280,3 +280,55 @@ Untergrenze), Fehler von `onedrive_move`/`onedrive_rename` tragen `target`, soba
 (`ArgumentError(audit=…)`, `tool_error(audit=…)`, `run_two_step(error_audit=…)`; `outcome` und Fehlercode lassen sich
 dabei nicht überschreiben). Die Beschreibung von `onedrive_get_audit_log` nennt `deleted_today` und
 `max_delete_per_day`.
+
+## D38 – Grundlagen Wiederherstellen laut Microsoft-Doku (M7)
+Belegt (learn.microsoft.com, Graph v1.0, gelesen 2026-12-01): `POST /me/drive/items/{item-id}/restore` stellt ein
+Element aus dem Papierkorb wieder her, „currently only available for OneDrive Personal“, Berechtigung
+`Files.ReadWrite.All` (delegiert, persönliches Konto). Body optional: `parentReference` (ItemReference, Beispiel nur mit
+`id`) als Zielordner und `name` als neuer Name (ohne Angabe der ursprüngliche); Antwort `200 OK` mit dem
+wiederhergestellten driveItem. `GET /me/drive/items/{id}?includeDeletedItems=true` liefert auch gelöschte Elemente –
+nur über die ID und nur bei OneDrive Personal; die Facette `deleted` (`state`) kennzeichnet gelöschte Elemente.
+**Nicht dokumentiert** (offen, im Live-Test zu klären, siehe OFFENE-PUNKTE 9): Verhalten bei Namenskonflikt (kein
+`conflictBehavior` beschrieben), wenn der ursprüngliche Ordner selbst gelöscht ist, welche Felder (z. B.
+`parentReference`) Graph für ein Element im Papierkorb liefert, ob ein Ordner samt Inhalt zurückkommt, ob die ID gleich
+bleibt (bei Wiederherstellung im Web blieb sie gleich), Fehlercodes. Die Integration verlässt sich auf nichts davon:
+Papierkorb-Prüfung, Zielordner und Namenskonflikt prüft sie selbst (D39, D40).
+
+## D39 – `onedrive_restore(item_id, destination?, new_name?)`: Schnittstelle, Stufe, erlaubte IDs (M7)
+Adressierung über die Element-ID (`item_id` aus den `onedrive_delete`-Einträgen des Audit-Logs), da Elemente im
+Papierkorb keinen Pfad haben; Format wie D18a, sonst `invalid_item_id`. `destination` optional (vorhandener Ordner,
+`/` = Wurzel), `new_name` optional (Regeln wie `onedrive_rename`). Stufe ORGANIZE (nicht zerstörend), standardmäßig aus,
+bestätigungspflichtig und in Tool-Schalter und Ausnahmen eingereiht (D8, D10). **Jede ID im Papierkorb** ist erlaubt,
+nicht nur von dieser Integration gelöschte (Wahl des Nutzers). Ob ein Element im Papierkorb liegt: Findet Graph es ohne
+`includeDeletedItems` und ohne Facette `deleted`, liegt es nicht dort (`not_in_recycle_bin`); sonst muss Graph es mit
+`includeDeletedItems=true` liefern, andernfalls `not_found` (wiederhergestellt, endgültig gelöscht oder Papierkorb
+geleert).
+
+## D40 – Zielordner und Konflikte (M7)
+Zielordner: `destination`, sonst der ursprüngliche Ordner – zuerst aus dem neuesten erfolgreichen Löscheintrag dieser
+ID im Audit-Log (`AuditLog.last_with_item`, innerhalb der Aufbewahrung; ein vom Audit-Log gekürzter Pfad zählt nicht),
+sonst aus `parentReference.id` von Graph; ist beides unbekannt, `destination_required`. Der Zielordner wird immer
+ausdrücklich als `parentReference.id` mitgegeben, `name` nur bei `new_name`. Konflikte werden vorab geprüft, ohne Code
+(Wahl des Nutzers): Name am Ziel vergeben → `conflict` („new_name oder destination angeben“); ursprünglicher Ordner
+fehlt oder ist selbst gelöscht → `original_folder_missing` („erst den Ordner wiederherstellen oder destination
+angeben“); am Pfad liegt kein Ordner → `not_a_folder`. Nie ersetzen, nie automatisch umbenennen, keine Ordner
+anlegen. Meldet Graph einen anderen Namen zurück, nennt die Antwort den tatsächlichen Pfad.
+
+## D41 – Vorschau, Bindung, Tageszähler, Audit-Log (M7)
+Vorschau: Name, Typ, Größe (Graph), ursprünglicher Pfad (`deleted_path`), Löschzeit (`deleted_at`) und Anzahl (`count`)
+aus dem Löscheintrag, Ziel (`to`) und dessen Herkunft (`target_from`: `destination`/`audit_log`/`graph`). Ohne
+Löscheintrag ist `count` bei Dateien 1, bei Ordnern `null`. Der Code ist an Argumente und Stand gebunden (Element-ID,
+eTag falls geliefert, Zielordner-ID, Name; wie D31) → sonst `changed_since_preview`. `deleted_today` bleibt
+unverändert (sonst ließe sich das Tageslimit durch Löschen und Wiederherstellen umgehen); kein eigenes Limit (Wahl des
+Nutzers). Audit-Log: `item_id`, `path` = ursprünglicher Pfad (falls bekannt), `target`, `count`; Fehler tragen
+`item_id` und – sobald bekannt – `path` und `target` (D37). Dafür liest `run_two_step` zusätzliche Fehler-Fakten erst
+im Fehlerfall. Argumentfehler (z. B. unbrauchbare ID) stehen ohne `item_id` im Log.
+
+## D42 – Versionen bis zum ersten Release, Icon (M7)
+M7 ist 0.6.0 (D35). Nach erfolgreichem Live-Test von `onedrive_restore` hebt ein kleiner PR auf **1.0.0**, und der
+Nutzer legt das erste Release 1.0.0 an; Korrekturen davor sind 0.6.x (Wahl des Nutzers). Icon jetzt statt später
+(Wahl des Nutzers): `brand/icon.png` (256×256) und `icon@2x.png` (512×512), Datei-Symbol mit umgeknickter Ecke und
+weißer, schlichter Wolke im Blauverlauf #0364B8 → #28A8EA, transparenter Hintergrund; kein Microsoft-/OneDrive- oder
+Home-Assistant-Logo (D34). Variante mit Textzeilen verworfen (zu nah am Google-Docs-Symbol). Laut Marketplace-Doku
+genügt ein `brand`-Ordner mit `icon.png` für die Brand-Prüfung des Katalogs; `ignore: brands` in `validate.yml` bleibt,
+bis geklärt ist, ob die HACS-Action das lokale Icon anerkennt (OFFENE-PUNKTE 10).

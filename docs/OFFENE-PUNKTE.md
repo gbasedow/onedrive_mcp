@@ -70,3 +70,18 @@ behandelt der Graph-Client das?
 **Vorschlag:** Einfache Retry-Logik mit `Retry-After`-Respektierung, max. 2–3
 Versuche, danach Fehler an den Client durchreichen.
 **Status:** entschieden (D16), umgesetzt in M2.
+
+## 9. Verhalten von Graph beim Wiederherstellen (M7)
+**Frage:** Was die Microsoft-Doku zu `POST …/restore` und `GET …?includeDeletedItems=true` offenlässt (D38):
+(Q1) Namenskonflikt am Ziel, (Q2) ursprünglicher Ordner selbst im Papierkorb, (Q3) welche Felder Graph für ein Element
+im Papierkorb liefert (`parentReference`, `deleted.state`, `eTag`), (Q4) Ordner samt Inhalt, (Q5) gleiche ID nach dem
+Wiederherstellen, (Q6) Fehlercodes.
+**Vorschlag:** Im Live-Test mit Testobjekten klären. Die Integration prüft Konflikt und Zielordner vorher selbst und
+gibt den Zielordner immer ausdrücklich an; Q1/Q2 betreffen nur Wettläufe zwischen Vorschau und Ausführung.
+**Status:** offen (Live-Test in der Sitzung nach 0.6.0).
+
+## 10. `ignore: brands` in der CI
+**Frage:** Erkennt die HACS-Action das lokale Icon (`custom_components/onedrive_mcp/brand/icon.png`) an, sodass
+`ignore: brands` in `validate.yml` entfallen kann?
+**Vorschlag:** Nach 0.6.0 in einem eigenen kleinen PR ohne `ignore` probieren; bei roter CI zurück.
+**Status:** offen.

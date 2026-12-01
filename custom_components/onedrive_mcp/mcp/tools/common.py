@@ -29,6 +29,8 @@ from ..protocol import ToolResult
 
 MAX_NAME_CHARS: Final = 400
 MAX_PATH_CHARS: Final = 1000
+# Längster neuer Name (Umbenennen, Wiederherstellen unter anderem Namen).
+MAX_NEW_NAME_CHARS: Final = 255
 # Schutz vor endlosem Blättern (gleicher nextLink, leere Seiten).
 MAX_PAGES: Final = 50
 # Felder eines DriveItems, die die Tools ausgeben.
@@ -98,6 +100,42 @@ def get_int(arguments: dict[str, Any], key: str, *, default: int, minimum: int, 
     if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value <= maximum:
         raise ArgumentError(f"{key} must be an integer from {minimum} to {maximum}", path=path)
     return value
+
+
+def single_name(arguments: dict[str, Any], key: str) -> str:
+    """Ein einzelner neuer Name (``new_name`` beim Umbenennen und Wiederherstellen): kein ``/``, gleiche Regeln wie
+    Pfadsegmente, höchstens ``MAX_NEW_NAME_CHARS`` Zeichen (D26)."""
+    raw = arguments.get(key)
+    if not isinstance(raw, str):
+        raise ArgumentError(f"{key} must be a string")
+    name = raw.strip()
+    if not name or "/" in name or len(name) > MAX_NEW_NAME_CHARS:
+        raise ArgumentError(f"{key} must be a single name (1-{MAX_NEW_NAME_CHARS} characters, no '/')")
+    try:
+        normalize_path("/" + name)
+    except InvalidPathError as err:
+        raise ArgumentError(f"Invalid {key}: {err}", code="invalid_path") from err
+    return name
+
+
+def parent_path(path: str) -> str:
+    """Übergeordneter Ordner eines normalisierten Pfads (``/`` für Elemente in der Wurzel)."""
+    return path.rpartition("/")[0] or "/"
+
+
+def join_path(folder: str, name: str) -> str:
+    """Pfad von ``name`` in ``folder``."""
+    return f"/{name}" if folder == "/" else f"{folder}/{name}"
+
+
+async def exists_at(graph: GraphClient, path: str) -> dict[str, Any] | None:
+    """Metadaten bei exaktem Pfad, sonst None (ohne Rückfall aus D22: hier zählt genau dieser Name)."""
+    try:
+        return await graph.get_json(item_url(path), {"$select": ITEM_SELECT})
+    except GraphError as err:
+        if err.code == "not_found":
+            return None
+        raise
 
 
 def _int_or_none(value: Any) -> int | None:

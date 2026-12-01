@@ -2,12 +2,14 @@
 
 Home-Assistant-Custom-Integration mit eigenem MCP-Server: Claude (claude.ai, Claude Code) liest und verwaltet dein
 persönliches Microsoft OneDrive – an beliebigem Pfad, nicht nur in einem App-Ordner. Lesen, suchen, Dateien lesen
-(Text, Bilder, PDF-Text), Ordner anlegen, hochladen, verschieben, umbenennen und in den Papierkorb legen; jede
+(Text, Bilder, PDF-Text), Ordner anlegen, hochladen, verschieben, umbenennen, in den Papierkorb legen und daraus
+wiederherstellen; jede
 Änderung mit Vorschau und Bestätigungscode, jeder Aufruf im Audit-Log.
 
-> **Stand: 0.5.0.** Alle Tools sind fertig und mit einem echten OneDrive getestet. Es gibt noch keine Releases: Das
-> erste folgt nach dem Wiederherstellen aus dem Papierkorb (M7, siehe [`SPEC.md`](SPEC.md) Abschnitt 7). Bis dahin
-> installiert der Marketplace bzw. HACS den neuesten Stand von `main`.
+> **Stand: 0.6.0.** Alle Tools sind fertig; `onedrive_restore` (neu in 0.6.0) ist nur mit nachgestellten Antworten
+> getestet, alle anderen mit einem echten OneDrive. Es gibt noch keine Releases: Nach dem Live-Test von
+> `onedrive_restore` folgt das erste als 1.0.0 (siehe [`SPEC.md`](SPEC.md) Abschnitt 7). Bis dahin installiert der
+> Marketplace bzw. HACS den neuesten Stand von `main`.
 
 ## Inhalt
 
@@ -118,6 +120,7 @@ Unterhaltung.
 | `onedrive_move`          | Ändern  | Datei/Ordner verschieben                 | aus      |
 | `onedrive_rename`        | Ändern  | Datei/Ordner umbenennen                  | aus      |
 | `onedrive_delete`        | Löschen | Datei/Ordner in den Papierkorb legen     | aus      |
+| `onedrive_restore`       | Ändern  | Datei/Ordner aus dem Papierkorb zurück   | aus      |
 
 Pfade beginnen immer an der OneDrive-Wurzel (`/`), z. B. `/Dokumente/Rechnungen/2026`. Groß-/Kleinschreibung spielt
 für OneDrive keine Rolle.
@@ -173,6 +176,15 @@ Claude:  onedrive_create_folder {"path": "/Projekte/2027", "confirm_token": "eyJ
   nicht. Die Vorschau nennt bei Ordnern die Zahl der Dateien und Ordner über alle Ebenen, die Gesamtgröße und die
   ersten 20 Namen. Die OneDrive-Wurzel und Microsofts Spezialordner (Dokumente, Bilder, Eigene Aufnahmen, …) selbst
   sind gesperrt; Dateien darin lassen sich löschen.
+- `onedrive_restore(item_id, destination?, new_name?)` – Datei oder Ordner **aus dem Papierkorb wiederherstellen**.
+  Elemente im Papierkorb haben keinen Pfad; die `item_id` steht im Audit-Log beim Eintrag von `onedrive_delete`.
+  Ohne `destination` geht das Element in seinen ursprünglichen Ordner (bekannt aus dem Audit-Log, sonst von Microsoft),
+  mit `destination` in diesen vorhandenen Ordner, mit `new_name` unter anderem Namen. Ersetzt wird nie: Ist der Name
+  am Ziel vergeben oder gibt es den ursprünglichen Ordner nicht mehr (z. B. weil er selbst im Papierkorb liegt), kommt
+  ein Fehler mit Hinweis. Die Vorschau nennt ursprünglichen Pfad, Löschzeit und Anzahl aus dem Audit-Log, sofern
+  vorhanden. Der Tageszähler fürs Löschen bleibt unverändert. Laut Microsoft gibt es das nur bei OneDrive Personal.
+  *Beispiel:* „Stell den gestern gelöschten Ordner /Projekte/Alt wieder her" → Claude sucht im Audit-Log die
+  `item_id` → `{"item_id": "ED94…!s96f4…"}`
 
 ## Optionen
 
@@ -200,8 +212,9 @@ sofort, ohne Neuladen):
   Home Assistant ↔ Microsoft (OAuth2 mit deiner eigenen Azure-App). Details: [`SPEC.md`](SPEC.md) Abschnitt 4.
 - Zugangsdaten liegen nur in Home Assistant, nie im Code oder Repository.
 - Jedes Tool ist einzeln schaltbar; ändernde und löschende Tools sind standardmäßig aus.
-- Ändern und Löschen nur mit Vorschau und Bestätigungscode (je Tool abschaltbar); Löschen nur in den Papierkorb.
-- Audit-Log jedes Aufrufs (Zeit, Tool, Pfad, Ergebnis, Benutzer, Fehlercode; bei Löschungen die Element-ID) – nie
+- Ändern, Löschen und Wiederherstellen nur mit Vorschau und Bestätigungscode (je Tool abschaltbar); Löschen nur in
+  den Papierkorb.
+- Audit-Log jedes Aufrufs (Zeit, Tool, Pfad, Ergebnis, Benutzer, Fehlercode; bei Löschen und Wiederherstellen die Element-ID) – nie
   Dateiinhalte oder Suchbegriffe.
 - Dateiinhalte werden über eine von Microsoft signierte Adresse geladen bzw. hochgeladen, ohne das Graph-Token
   weiterzugeben, und nie über das eingestellte Limit hinaus. Größere Anfragen als Home Assistants Standard (16 MB)
@@ -228,8 +241,11 @@ schauen; das Zugriffstoken für Claude Code nicht weitergeben.
 - **Suche:** Microsofts Suchindex ist bei persönlichen Konten verzögert und schwankend; neue oder gerade geänderte
   Dateien fehlen manchmal noch. Im Audit-Log zeigt `raw_count`, wie viele Treffer Microsoft geliefert hat – ist er 0,
   liegt es am Index, nicht am Filter der Integration.
-- **Papierkorb:** Gelöschtes stellst du bis zu M7 über OneDrive im Web wieder her (Papierkorb). Microsoft leert den
-  Papierkorb nach eigenen Regeln automatisch. Das Audit-Log nennt die Element-ID jedes gelöschten Elements.
+- **Papierkorb:** Microsoft leert den Papierkorb nach eigenen Regeln automatisch; danach ist auch
+  `onedrive_restore` nicht mehr möglich. Das Audit-Log nennt die Element-ID jedes gelöschten Elements – nach Ablauf
+  der Aufbewahrung des Audit-Logs musst du die ID selbst kennen oder im Web wiederherstellen.
+- **Wiederherstellen:** Wie sich Microsoft bei Namenskonflikten oder fehlendem Ursprungsordner verhält, ist nicht
+  dokumentiert; die Integration prüft beides vorher selbst und stellt den Zielordner immer ausdrücklich ein.
 - **Löschvorschau:** Der Inhalt eines Ordners wird bis 1000 Elemente bzw. 200 aufgelistete Unterordner gezählt;
   darüber steht `count_complete: false`, und mit gesetztem Tageslimit wird ein solcher Ordner abgelehnt.
 - **Große Uploads** über 4 MB laufen in Teilstücken über eine Upload-Session; das ist mit nachgestellten Antworten

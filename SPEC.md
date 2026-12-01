@@ -65,6 +65,7 @@ Zwei getrennte Auth-Schichten – nicht verwechseln:
 | onedrive_move               | ORGANIZE | Datei/Ordner verschieben                  |
 | onedrive_rename             | ORGANIZE | Datei/Ordner umbenennen                   |
 | onedrive_delete             | DELETE | Datei/Ordner löschen                        |
+| onedrive_restore            | ORGANIZE | Datei/Ordner aus dem Papierkorb wiederherstellen (M7) |
 | onedrive_get_audit_log      | READ  | Audit-Log abrufen                           |
 
 Stufen R/O/D wie in `const.py::Permission`. Default aktiv: nur READ-Tools (D10).
@@ -108,7 +109,7 @@ Graph-Client über `aioresponses` oder ähnliches gemockt. CI-Workflow siehe
 | M4 | ORGANIZE-Tools (upload, create_folder, move, rename) + Bestätigungscode + Bestätigungs-Ausnahmen im Options-Flow (D23–D27) | erledigt (0.3.0) |
 | M5 | DELETE-Tool (in vorhandene Schalter und Bestätigungs-Ausnahmen eingereiht), nur Papierkorb, Tageslimit (D30–D33) | erledigt (0.4.0) |
 | M6 | Veröffentlichung vorbereitet (Marketplace/HACS, `hacs.json`, Kategorie, CI-Abgleich, nächtliche Prüfung), README, Zwei-Schritt-Modul, Audit-Ergänzungen (D34–D37) | erledigt (0.5.0) |
-| M7 | `onedrive_restore` (Wiederherstellen aus dem Papierkorb über die `item_id` aus dem Audit-Log, D33, D36); danach erstes Release (D35) | offen |
+| M7 | `onedrive_restore` (Wiederherstellen aus dem Papierkorb über die `item_id` aus dem Audit-Log, D38–D41), Icon (D42) | erledigt (0.6.0); Live-Test offen, danach 1.0.0 als erstes Release (D35, D42) |
 
 ## 8. Risiken
 
