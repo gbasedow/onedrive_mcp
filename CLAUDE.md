@@ -17,7 +17,7 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
 `docs/DECISIONS.md` (D1–D12), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **M3 abgeschlossen** (0.2.1, Korrektur D18a):
+Architektur siehe `SPEC.md`. Aktueller Stand: **M3 abgeschlossen** (0.2.2, Korrekturen D18a, D19a, D22):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
 - `http.py` + `auth.py` (Endpunkt), `mcp/protocol.py`, `mcp/registry.py`, Tools in `mcp/tools/`

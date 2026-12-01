@@ -142,3 +142,24 @@ async def test_invalid_arguments(
     assert result["isError"] is True
     assert fragment in result["content"][0]["text"]
     assert aioclient_mock.call_count == 0
+
+
+async def test_paths_are_decoded_and_scope_filter_works(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Graph liefert parentReference.path prozentkodiert (beim Test mit echtem OneDrive gesehen, D19a)."""
+    aioclient_mock.get(
+        str(search_url("/Test MCP", "Rechnung")),
+        json={
+            "value": [
+                _hit("Rechnung Test.pdf", "/drive/root:/Test%20MCP/Unterordner%20%C3%84"),
+                _hit("100%.txt", "/drive/root:/Test%20MCP/Prozent%2525"),  # literales % im Ordnernamen
+                _hit("fremd.pdf", "/drive/root:/Test%20MCP%20alt"),
+            ]
+        },
+    )
+
+    payload = _payload(await _call(loaded_entry, {"query": "Rechnung", "path": "/Test MCP"}))
+
+    assert [item["path"] for item in payload["items"]] == [
+        "/Test MCP/Unterordner Ä/Rechnung Test.pdf",
+        "/Test MCP/Prozent%25/100%.txt",
+    ]

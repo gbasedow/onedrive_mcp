@@ -6,13 +6,14 @@ Namen und Pfade aus OneDrive sind externe Daten (CLAUDE.md §3): Sie werden bere
 from __future__ import annotations
 
 import json
+import unicodedata
 from collections.abc import Callable, Iterable
 from typing import Any, Final
 
 from yarl import URL
 
 from ...audit import clean_text
-from ...client.graph import GraphClient, GraphError, InvalidPathError, normalize_path
+from ...client.graph import GraphClient, GraphError, InvalidPathError, children_url, normalize_path
 from ...const import LIST_DEFAULT_LIMIT, LIST_MAX_LIMIT, LIST_PAGE_SIZE
 from ..protocol import ToolResult
 
@@ -106,6 +107,41 @@ def item_summary(raw: Any) -> dict[str, Any] | None:
     if isinstance(folder, dict) and (child_count := _int_or_none(folder.get("childCount"))) is not None:
         item["child_count"] = child_count
     return item
+
+
+def normalize_name(name: str) -> str:
+    """Name für den nachsichtigen Vergleich (D22): Unicode-NFC, alle Leerzeichen-Arten (z. B. geschütztes Leerzeichen)
+    als normales Leerzeichen, unsichtbare Formatzeichen entfernt, ohne Groß-/Kleinschreibung."""
+    text = unicodedata.normalize("NFC", name)
+    text = "".join(" " if unicodedata.category(char) == "Zs" else char for char in text if unicodedata.category(char) != "Cf")
+    return text.casefold()
+
+
+def _child_ref(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("name"), str) or not isinstance(raw.get("id"), str):
+        return None
+    return {"id": raw["id"], "name": raw["name"]}
+
+
+async def find_child_id(graph: GraphClient, path: str) -> str | None:
+    """Element-ID zu ``path`` über die Liste des übergeordneten Ordners (Rückfall, D22).
+
+    Erst exakter Name, dann :func:`normalize_name`; nur ein eindeutiger Treffer zählt, sonst None. Ist der übergeordnete
+    Ordner selbst nicht auffindbar, wirft Graph ``GraphError("not_found")``.
+    """
+    parent, _, name = path.rpartition("/")
+    children, _truncated = await collect(
+        graph, children_url(parent or "/"), limit=MAX_PAGES * LIST_PAGE_SIZE, select="id,name", convert=_child_ref
+    )
+    for matches in (
+        [child for child in children if child["name"] == name],
+        [child for child in children if normalize_name(child["name"]) == normalize_name(name)],
+    ):
+        if len(matches) == 1:
+            return str(matches[0]["id"])
+        if len(matches) > 1:
+            return None  # mehrdeutig: lieber "nicht gefunden" als die falsche Datei
+    return None
 
 
 async def collect(

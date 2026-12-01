@@ -20,7 +20,7 @@ from collections.abc import Mapping
 from typing import Any, Final
 
 from ...audit import clean_text
-from ...client.graph import GraphError, content_url, item_content_url, item_url
+from ...client.graph import GraphError, content_url, item_by_id_url, item_content_url, item_url
 from ...const import (
     CONF_MAX_FILE_MB,
     CONF_MAX_TEXT_MB,
@@ -36,7 +36,7 @@ from ...const import (
 from ...extract import ExtractionError, classify, decode_text, detect_image, is_pdf, pdf_text
 from ..protocol import Tool, ToolResult
 from ..registry import ToolContext, ToolSpec
-from .common import MAX_NAME_CHARS, ArgumentError, check_keys, get_int, get_path, json_result, tool_error
+from .common import MAX_NAME_CHARS, ArgumentError, check_keys, find_child_id, get_int, get_path, json_result, tool_error
 
 NAME: Final = "onedrive_download"
 MEBIBYTE: Final = 1024 * 1024
@@ -91,8 +91,15 @@ def _metadata(path: str, raw: dict[str, Any], kind: str) -> dict[str, Any]:
     }
 
 
+def _audit_facts(meta: dict[str, Any], count: int) -> dict[str, Any]:
+    facts: dict[str, Any] = {"path": meta["path"], "count": count}
+    if "lookup" in meta:
+        facts["detail"] = "path_fallback"
+    return facts
+
+
 def _without_content(meta: dict[str, Any], reason: str, **extra: Any) -> ToolResult:
-    return json_result({**meta, "content": "not_included", "reason": reason, **extra}, audit={"path": meta["path"], "count": 0})
+    return json_result({**meta, "content": "not_included", "reason": reason, **extra}, audit=_audit_facts(meta, 0))
 
 
 def _text_result(meta: dict[str, Any], text: str, offset: int, warnings: list[str]) -> ToolResult:
@@ -110,13 +117,31 @@ def _text_result(meta: dict[str, Any], text: str, offset: int, warnings: list[st
     }
     if warnings:
         payload["warnings"] = warnings
-    return json_result(payload, audit={"path": meta["path"], "count": 1}, extra=[{"type": "text", "text": chunk}])
+    return json_result(payload, audit=_audit_facts(meta, 1), extra=[{"type": "text", "text": chunk}])
+
+
+async def _lookup(context: ToolContext, path: str) -> tuple[dict[str, Any], bool]:
+    """Metadaten über den Pfad; bei 404 Rückfall über die Liste des übergeordneten Ordners (D22).
+
+    Gibt (Metadaten, Rückfall benutzt) zurück; wirft ``GraphError``, auch ``not_found``, wenn nichts eindeutig passt.
+    """
+    try:
+        return await context.graph.get_json(item_url(path), {"$select": ITEM_SELECT}), False
+    except GraphError as err:
+        if err.code != "not_found":
+            raise
+        not_found = err
+    item_id = await find_child_id(context.graph, path)
+    url = item_by_id_url(item_id) if item_id is not None else None
+    if url is None:
+        raise not_found
+    return await context.graph.get_json(url, {"$select": ITEM_SELECT}), True
 
 
 async def _load(context: ToolContext, path: str) -> tuple[dict[str, Any], bytes] | ToolResult:  # noqa: PLR0911 - je Ergebnis ein früher Rückgabepunkt
     """Metadaten holen, Art und Limit prüfen, Inhalt begrenzt laden. Ergebnis: (Metadaten, Bytes) oder fertige Antwort."""
     try:
-        raw = await context.graph.get_json(item_url(path), {"$select": ITEM_SELECT})
+        raw, via_fallback = await _lookup(context, path)
     except GraphError as err:
         message = f"File not found: {path}" if err.code == "not_found" else err.message
         return tool_error(message, code=err.code, path=path)
@@ -124,6 +149,9 @@ async def _load(context: ToolContext, path: str) -> tuple[dict[str, Any], bytes]
         return tool_error(f"{path} is a folder; use onedrive_list", code="is_folder", path=path)
 
     meta = _metadata(path, raw, "other")
+    if via_fallback:
+        # Der echte Name weicht ab (z. B. geschützte Leerzeichen); Claude sieht ihn in "name", das Audit-Log den Rückfall.
+        meta["lookup"] = "matched_in_parent_folder"
     meta["kind"] = kind = classify(meta["name"], meta["mime_type"])
     if kind == "other":
         return _without_content(meta, "unsupported_type")
@@ -153,7 +181,7 @@ async def _render(context: ToolContext, meta: dict[str, Any], data: bytes, offse
         if detected is None:
             return _without_content(meta, "not_an_image")
         image = {"type": "image", "data": base64.b64encode(data).decode("ascii"), "mimeType": detected}
-        return json_result({**meta, "content": "included", "mime_type": detected}, audit={"path": meta["path"], "count": 1}, extra=[image])
+        return json_result({**meta, "content": "included", "mime_type": detected}, audit=_audit_facts(meta, 1), extra=[image])
     if meta["kind"] == "pdf":
         if not is_pdf(data):
             return _without_content(meta, "not_a_pdf")

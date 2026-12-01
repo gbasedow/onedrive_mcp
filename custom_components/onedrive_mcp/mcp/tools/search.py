@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import unicodedata
 from typing import Any, Final
+from urllib.parse import unquote
 
 from ...audit import clean_text
 from ...client.graph import GraphError, search_url
@@ -77,7 +78,8 @@ def item_path(raw: dict[str, Any], name: str) -> str | None:
     parent_path = parent.get("path") if isinstance(parent, dict) else None
     if not isinstance(parent_path, str) or "root:" not in parent_path:
         return None
-    folder = parent_path.split("root:", 1)[1].strip("/")
+    # Graph liefert den Pfad prozentkodiert (/drive/root:/Test%20MCP); der Name selbst ist es nicht (D19a).
+    folder = unquote(parent_path.split("root:", 1)[1]).strip("/")
     path = f"/{folder}/{name}" if folder else f"/{name}"
     return clean_text(path, MAX_PATH_CHARS)
 
