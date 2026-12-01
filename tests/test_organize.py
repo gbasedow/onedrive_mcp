@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import unicodedata
 from http import HTTPStatus
 from typing import Any
 
@@ -515,3 +516,122 @@ async def test_organize_tools_off_by_default(hass: HomeAssistant, loaded_entry: 
     outcome = await loaded_entry.runtime_data.server.handle_message(rpc("tools/call", {"name": "onedrive_upload", "arguments": {}}))
     assert outcome.body is not None
     assert outcome.body["error"]["message"] == "Unknown tool"
+
+
+# --------------------------------------------------------------------------- 0.3.1: Korrekturen aus dem Live-Test
+
+
+def _nfd(text: str) -> str:
+    return unicodedata.normalize("NFD", text)
+
+
+@pytest.mark.parametrize(
+    ("arguments", "fragment"),
+    [
+        ({"path": "/Ebene 1", "destination": "/ebene 1/Ebene Ä"}, "cannot be moved into itself"),
+        ({"path": "/Ebene 1", "destination": "/EBENE 1"}, "cannot be moved into itself"),
+        ({"path": "/Ä", "destination": "/" + _nfd("Ä") + "/Sub"}, "cannot be moved into itself"),
+        ({"path": "/Archiv/a.txt", "destination": "/archiv"}, "already in /archiv"),
+    ],
+)
+async def test_move_checks_ignore_case_and_unicode_form(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, arguments: dict[str, Any], fragment: str
+) -> None:
+    """D26a: OneDrive unterscheidet keine Groß-/Kleinschreibung; die Prüfung darf es auch nicht (Live-Test 0.3.0)."""
+    assert fragment in _err(await _call(loaded_entry, "onedrive_move", arguments))
+    assert aioclient_mock.call_count == 0
+
+
+async def test_move_into_itself_detected_with_real_paths(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """D26a: Löst Graph das Ziel (z. B. über den Rückfall D22) auf einen Unterordner der Quelle auf, gibt es keine Vorschau."""
+    aioclient_mock.get(
+        str(item_url("/Ebene 1")), json={"id": "E1", "name": "Ebene 1", "folder": {}, "parentReference": {"path": "/drive/root:"}}
+    )
+    aioclient_mock.get(
+        str(item_url("/Anders")),
+        json={"id": "E2", "name": "Ebene Ä", "folder": {}, "parentReference": {"path": "/drive/root:/Ebene%201"}},
+    )
+
+    text = _err(await _call(loaded_entry, "onedrive_move", {"path": "/Ebene 1", "destination": "/Anders"}))
+
+    assert "cannot be moved into itself" in text
+    assert _writes(aioclient_mock) == []
+    url = aioclient_mock.mock_calls[0][1]
+    assert url.query["$select"] == "id,name,size,lastModifiedDateTime,folder,file,parentReference"
+
+
+async def test_move_same_id_is_into_itself(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(str(item_url("/Ebene 1")), json={"id": "E1", "name": "Ebene 1", "folder": {}})
+    aioclient_mock.get(str(item_url("/Alias")), json={"id": "E1", "name": "Ebene 1", "folder": {}})
+
+    assert "cannot be moved into itself" in _err(await _call(loaded_entry, "onedrive_move", {"path": "/Ebene 1", "destination": "/Alias"}))
+    assert _writes(aioclient_mock) == []
+
+
+async def test_move_already_in_detected_with_real_paths(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(str(item_url("/x/a.txt")), json={**FILE, "parentReference": {"path": "/drive/root:/Archiv"}})
+    aioclient_mock.get(str(item_url("/Ablage")), json={**FOLDER, "parentReference": {"path": "/drive/root:"}})
+
+    # Die Meldung nennt den echten Ordner (Graph), nicht die Schreibweise des Aufrufs.
+    assert "already in /Archiv" in _err(await _call(loaded_entry, "onedrive_move", {"path": "/x/a.txt", "destination": "/Ablage"}))
+    assert _writes(aioclient_mock) == []
+
+
+async def test_reused_code_reported_as_invalid_before_plan(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """D27a: Nach dem Verschieben ist die Quelle weg; der wiederholte Code meldet trotzdem ``confirm_token_invalid``."""
+    _move_mocks(aioclient_mock)
+    arguments = {"path": "/a.txt", "destination": "/Archiv"}
+    token = _ok(await _call(loaded_entry, "onedrive_move", arguments))["confirm_token"]
+    _ok(await _call(loaded_entry, "onedrive_move", {**arguments, "confirm_token": token}))
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(str(item_url("/a.txt")), status=HTTPStatus.NOT_FOUND)
+
+    text = _err(await _call(loaded_entry, "onedrive_move", {**arguments, "confirm_token": token}))
+
+    assert "confirm_token is invalid" in text
+    assert aioclient_mock.call_count == 0  # geprüft, bevor Graph gefragt wird
+    assert _audit(loaded_entry)[0]["error"] == "confirm_token_invalid"
+
+
+async def test_invalid_code_for_missing_item_is_reported_as_invalid(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    text = _err(await _call(loaded_entry, "onedrive_rename", {"path": "/weg.txt", "new_name": "b.txt", "confirm_token": "abc.def"}))
+
+    assert "confirm_token is invalid" in text
+    assert aioclient_mock.call_count == 0
+
+
+async def test_wrong_arguments_do_not_use_up_code(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Ein Versuch mit anderen Argumenten verbraucht den Code nicht; der richtige Aufruf danach klappt."""
+    _move_mocks(aioclient_mock)
+    arguments = {"path": "/a.txt", "destination": "/Archiv"}
+    token = _ok(await _call(loaded_entry, "onedrive_move", arguments))["confirm_token"]
+
+    assert "confirm_token is invalid" in _err(
+        await _call(loaded_entry, "onedrive_move", {"path": "/a.txt", "destination": "/Anders", "confirm_token": token})
+    )
+    assert _writes(aioclient_mock) == []
+    assert _ok(await _call(loaded_entry, "onedrive_move", {**arguments, "confirm_token": token}))["to"] == "/Archiv/a.txt"
+
+
+async def test_upload_audit_marks_replaced(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """D28: Ersetzen ist in Vorschau und Ausführung im Audit-Log erkennbar, ein neuer Upload nicht."""
+    aioclient_mock.get(str(item_url("/a.txt")), json=FILE)
+    aioclient_mock.put(str(content_upload_url("/a.txt")), json=FILE)
+    arguments = {"path": "/a.txt", "text": "neu", "overwrite": True}
+
+    _ok(await _confirmed(loaded_entry, "onedrive_upload", arguments))
+
+    executed, preview = _audit(loaded_entry, 2)
+    assert (preview["outcome"], preview["replaced"]) == ("preview", True)
+    assert (executed["outcome"], executed["detail"], executed["replaced"]) == ("ok", "confirmed_by_code", True)
+
+
+async def test_upload_audit_new_file_not_replaced(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(str(item_url("/b.txt")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.put(str(content_upload_url("/b.txt")), json={**FILE, "name": "b.txt"})
+
+    _ok(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/b.txt", "text": "neu"}))
+
+    assert "replaced" not in _audit(loaded_entry)[0]

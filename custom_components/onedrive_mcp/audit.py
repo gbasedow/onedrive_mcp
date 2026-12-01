@@ -76,6 +76,8 @@ class AuditLog:
         previous_user: str | None = None,
         detail: Any = None,
         target: Any = None,
+        replaced: Any = None,
+        raw_count: Any = None,
     ) -> dict[str, Any]:
         """Einen Eintrag speichern. Nur Werte passenden Typs werden übernommen."""
         entry: dict[str, Any] = {
@@ -95,6 +97,10 @@ class AuditLog:
             entry["detail"] = clean_text(detail, MAX_ERROR_CHARS)
         if isinstance(target, str) and target:
             entry["target"] = clean_text(target, MAX_PATH_CHARS)  # Ziel bei Verschieben/Umbenennen (M4)
+        if replaced is True:
+            entry["replaced"] = True  # Upload ersetzt eine vorhandene Datei (D28)
+        if isinstance(raw_count, int) and not isinstance(raw_count, bool) and raw_count >= 0:
+            entry["raw_count"] = raw_count  # Suche: von Graph gelieferte Einträge vor dem Filtern (D28)
         self._entries.append(entry)
         self._prune()
         self.on_change()

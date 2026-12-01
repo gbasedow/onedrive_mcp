@@ -96,3 +96,27 @@ def test_tampered_payload() -> None:
 )
 def test_ttl_from_options(options: dict[str, Any], minutes: int) -> None:
     assert confirm_ttl_minutes(options) == minutes
+
+
+def test_check_does_not_consume() -> None:
+    """D27a: ``check`` prüft vor dem Plan, verbraucht aber nicht; erst ``consume`` macht den Code ungültig."""
+    tokens = ConfirmTokens()
+    code = tokens.issue("onedrive_move", PARAMS)
+    tokens.check(code, "onedrive_move", PARAMS)
+    tokens.check(code, "onedrive_move", PARAMS)
+    with pytest.raises(InvalidTokenError, match="other action or parameters"):
+        tokens.check(code, "onedrive_move", {**PARAMS, "path": "/b.txt"})
+    tokens.consume(code, "onedrive_move", PARAMS)
+    with pytest.raises(InvalidTokenError, match="already used"):
+        tokens.check(code, "onedrive_move", PARAMS)
+
+
+def test_check_rejects_forged_and_expired() -> None:
+    clock = Clock()
+    tokens = ConfirmTokens(clock=clock)
+    code = tokens.issue("onedrive_move", PARAMS)
+    with pytest.raises(InvalidTokenError, match="bad signature"):
+        tokens.check(code[:-2] + "xx", "onedrive_move", PARAMS)
+    clock.now += 301
+    with pytest.raises(InvalidTokenError, match="expired"):
+        tokens.check(code, "onedrive_move", PARAMS)

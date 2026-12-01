@@ -109,3 +109,15 @@ async def test_stored_entries_are_loaded_on_setup(
 def test_retention_option_is_validated(options: dict[str, Any], days: int) -> None:
     """Unbrauchbare oder außerhalb von 1–365 liegende Werte führen zum Standard (90 Tage)."""
     assert _retention(options) == days
+
+
+def test_replaced_and_raw_count_only_with_valid_values() -> None:
+    """D28: ``replaced`` nur bei True, ``raw_count`` nur als nicht negative Ganzzahl (kein bool)."""
+    log = AuditLog(clock=Clock())
+    entry = log.record(tool="onedrive_upload", level="organize", outcome="ok", replaced=True)
+    assert entry["replaced"] is True
+    for bad in (False, "yes", 1, None):
+        assert "replaced" not in log.record(tool="onedrive_upload", level="organize", outcome="ok", replaced=bad)
+    assert log.record(tool="onedrive_search", level="read", outcome="ok", raw_count=0)["raw_count"] == 0
+    for bad_count in (True, -1, "3", 2.0, None):
+        assert "raw_count" not in log.record(tool="onedrive_search", level="read", outcome="ok", raw_count=bad_count)

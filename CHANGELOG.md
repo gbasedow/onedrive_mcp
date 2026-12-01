@@ -10,6 +10,27 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 - Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
 - `hacs.json`, `.gitignore`, `LICENSE` (MIT)
 
+## [0.3.1] - 2026-12-01
+
+Korrekturen nach dem Live-Test der ändernden Tools (Testkonto).
+
+### Behoben
+- `onedrive_move`: Die Prüfung „nicht in sich selbst“ unterschied Groß-/Kleinschreibung. Mit anders geschriebenem Ziel
+  (`/Ebene 1` → `/ebene 1/Ebene Ä`) gab es eine Vorschau samt Code für einen unmöglichen Zug. Jetzt wird verglichen wie
+  OneDrive vergleicht (Groß-/Kleinschreibung, Unicode-Form, Leerzeichen-Arten) und vor der Vorschau zusätzlich mit den
+  echten Pfaden und IDs aus Graph; dasselbe für „ist schon im Zielordner“ (D26a).
+- Ein bereits benutzter, abgelaufener oder falscher Bestätigungscode wird jetzt immer als `confirm_token_invalid`
+  gemeldet. Vorher kam z. B. „Not found“, wenn die Quelle schon verschoben war, weil der Plan vor dem Code geprüft
+  wurde. Der Code wird jetzt vor dem Plan geprüft und erst unmittelbar vor der Ausführung verbraucht (D27a).
+
+### Hinzugefügt
+- Audit-Log: `replaced: true`, wenn ein Upload eine vorhandene Datei ersetzt (Vorschau und Ausführung); bei
+  `onedrive_search` `raw_count`, die Zahl der von Graph gelieferten Einträge vor dem Ordnerfilter – zur Diagnose des
+  Suchindex, ohne Suchbegriff (D28).
+
+### Geändert
+- CI: HACS-Prüfung in `validate.yml` eingeschaltet (übersprungen, solange das Repo privat ist; `brands` ignoriert, D29).
+
 ## [0.3.0] - 2026-12-01
 
 M4: ändernde Tools mit Bestätigungscode.

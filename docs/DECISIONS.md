@@ -181,3 +181,29 @@ etwas geändert, gibt es einen Fehler statt einer anderen Aktion. Ausnahmen je T
 (nur bestätigungspflichtige Tools, Standard leer); dann führt der erste Aufruf aus. Audit-Log: `outcome: preview`,
 bei Ausführung `detail: confirmed_by_code` bzw. `confirmation_skipped`, ungültiger Code `error: confirm_token_invalid`.
 Der Code erzwingt einen Zwischenschritt; er beweist keine Zustimmung.
+
+## D26a – Pfadvergleich beim Verschieben wie OneDrive (0.3.1)
+„Nicht in sich selbst oder einen Unterordner“ und „nicht in den bisherigen Ordner“ (D26) werden ohne Unterschied bei
+Groß-/Kleinschreibung, Unicode-Form und Leerzeichen-Arten geprüft (`path_key`, segmentweise wie `normalize_name` aus
+D22) – zuerst mit den Pfaden des Aufrufs, im Plan zusätzlich mit den echten Pfaden aus `parentReference.path` und
+Namen der von Graph gelieferten Elemente; gleiche Element-ID von Quelle und Ziel gilt ebenfalls als „in sich selbst“.
+Anlass: Im Live-Test gab `/Ebene 1` → `/ebene 1/Ebene Ä` eine Vorschau samt Code, weil Graph Pfade ohne Rücksicht auf
+Groß-/Kleinschreibung auflöst, die Prüfung aber genau verglich.
+
+## D27a – Bestätigungscode vor dem Plan prüfen (0.3.1)
+Ein mitgegebener Code wird vor dem Plan vollständig geprüft (Signatur, Tool, Argumente, Ablauf, nicht benutzt), aber
+erst nach dem Plan unmittelbar vor der Ausführung verbraucht (`ConfirmTokens.check`/`consume`). Ein ungültiger Code
+führt so immer zu `confirm_token_invalid`, ohne dass Graph gefragt wird. Ein Aufruf mit anderen Argumenten verbraucht
+den Code weiterhin nicht. Anlass: Im Live-Test meldete ein wiederholter Code „Not found“, weil die Quelle schon
+verschoben war.
+
+## D28 – Zusätzliche Audit-Felder (0.3.1)
+`replaced: true` bei `onedrive_upload`, wenn eine vorhandene Datei ersetzt wird (Vorschau und Ausführung). `raw_count`
+bei `onedrive_search`: Zahl der von Graph gelieferten und geprüften Einträge vor dem Ordnerfilter (bei gekürzter
+Ausgabe nur die geprüften), ohne Suchbegriff. Zweck: unterscheiden, ob Graph nichts liefert (Suchindex) oder der
+Filter verwirft. Beide Felder fehlen, wenn sie nicht zutreffen bzw. unbrauchbar sind.
+
+## D29 – HACS-Prüfung in der CI (0.3.1)
+Der Job `hacs` in `validate.yml` läuft wie bei gmx_mail_mcp, sofern das Repo öffentlich ist
+(`if: !github.event.repository.private`), mit `ignore: brands` (nicht in home-assistant/brands eingetragen). Wahl des
+Nutzers: schon mit 0.3.1 statt erst mit M6.
