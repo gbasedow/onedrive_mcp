@@ -243,3 +243,40 @@ Einträge von `onedrive_delete` nennen Pfad, Anzahl (wie fürs Tageslimit) und d
 späteres Wiederherstellen möglich ist (`POST /me/drive/items/{id}/restore`, laut Microsoft nur bei OneDrive
 Personal; vorgemerkt, nicht Teil von M5). `onedrive_get_audit_log` nennt zusätzlich `deleted_today` und
 `max_delete_per_day` (null = ohne).
+
+## D34 – Veröffentlichung über Marketplace/HACS (M6)
+Seit HA 2026.11 ersetzt der eingebaute Marketplace HACS; er nutzt denselben Katalog und dieselbe `hacs.json`
+(offizielle Doku unter contributors.home-assistant.io/marketplace). Festlegungen:
+- `hacs.json` `homeassistant` = **2026.10.4**, die HA-Version der Tests (`pytest-homeassistant-custom-component`
+  0.13.375; für 2026.11 gab es noch kein Testpaket). Live getestet ist 2026.11.3. Der Test-Job bricht ab, wenn
+  `hacs.json` mehr verlangt als die getestete Version; wird der Test-Pin angehoben, darf die Mindestversion folgen.
+  Laut Doku prüft der Marketplace die Mindestversion nur bei Repositories mit Releases.
+- `manifest.json` `categories`: `productivity_information.documents_photos` (sonst Warnung des HACS-Prüfjobs).
+- Repo-Topics (setzt der Nutzer selbst): `marketplace`, `marketplace-integration`, `hacs`, `hacs-integration`. Die Doku
+  schreibt keine bestimmten Namen vor, nur dass es Topics gibt.
+- `validate.yml` läuft zusätzlich nachts; der Versions-Check vergleicht auch `pyproject.toml`.
+- Kein `hide_default_branch` (Wahl des Nutzers): `main` bleibt in HACS wählbar.
+- Kein eigenes Icon in M6; `ignore: brands` (D29) bleibt. Möglich wäre `custom_components/onedrive_mcp/brand/icon.png`
+  (256×256, `icon@2x.png` 512×512), ohne Microsoft-/OneDrive- oder Home-Assistant-Logo.
+
+## D35 – Releases und Mergen (M6)
+Releases legt der Nutzer von Hand an (`docs/RELEASE.md`), das erste nach dem letzten Meilenstein M7; bis dahin
+installiert HACS/Marketplace den neuesten Commit von `main`. Kein Release-Workflow, keine nachträglichen Releases für
+0.0.1–0.4.0. Versionsnummern je Meilenstein weiter als Minor-Version (M6 = 0.5.0). Pull Requests führt Claude selbst
+zusammen (Merge-Commit), sobald alle CI-Prüfungen grün sind; ist etwas rot, wird nicht gemergt (Wahl des Nutzers).
+
+## D36 – Umfang v1: ein Konto, keine Entities, Wiederherstellen in M7 (M6)
+Schließt OFFENE-PUNKTE 5 und 6. **Konten:** v1 ist für ein Microsoft-Konto gebaut und getestet. Weitere Einträge mit
+anderen Konten verhindert der Config-Flow nicht (je Eintrag eigener Endpunkt `/api/onedrive_mcp/<entry_id>/mcp`,
+dasselbe Laufwerk zweimal wird abgelehnt), sie sind aber nicht getestet. **Entities:** keine; reiner MCP-Dienst
+(`integration_type: service`). **Wiederherstellen** (`onedrive_restore` über die `item_id` aus dem Audit-Log, D33)
+wird eigener Meilenstein M7 und ist der letzte vor dem ersten Release.
+
+## D37 – Zwei-Schritt-Modul und Audit-Ergänzungen (M6)
+Der Zwei-Schritt-Ablauf (`run_two_step`, `Plan`, Code-Prüfung, `TOKEN_SCHEMA`, `TWO_STEP`) und die Helfer `id_url`,
+`summary_with_path` liegen in `mcp/tools/two_step.py`; `organize.py` und `delete.py` importieren von dort. Ergänzungen
+aus dem Live-Test von 0.4.0: Fehler `daily_delete_limit` tragen `count` (bei nicht vollständiger Zählung eine
+Untergrenze), Fehler von `onedrive_move`/`onedrive_rename` tragen `target`, sobald das Ziel feststeht
+(`ArgumentError(audit=…)`, `tool_error(audit=…)`, `run_two_step(error_audit=…)`; `outcome` und Fehlercode lassen sich
+dabei nicht überschreiben). Die Beschreibung von `onedrive_get_audit_log` nennt `deleted_today` und
+`max_delete_per_day`.

@@ -47,14 +47,15 @@ Upload-Session in Teilstücken; Grenze 10 MB, einstellbar bis 50 MB.
 unterstützen (wie gmx_mail_mcp mehrere GMX-Konten)?
 **Vorschlag:** Erstmal nein (YAGNI) – ein Konto pro Installation. Architektur so
 halten, dass es später nachrüstbar bleibt (Config-Entry-basiert statt Singleton).
-**Status:** offen, Vorschlag: nein für v1.
+**Status:** entschieden (D36, M6): v1 ist für ein Konto gebaut und getestet. Weitere Einträge mit anderen Konten
+verhindert der Config-Flow nicht (je Eintrag eigener Endpunkt), sie sind aber nicht getestet.
 
 ## 6. Sensoren/Events?
 **Frage:** Soll die Integration HA-Entities liefern (z. B. Sensor für Speicher-
 platz, letzten Sync) oder rein als Service/MCP-Server ohne Entities laufen?
 **Vorschlag:** Keine Entities in v1 – reiner MCP-Server-Dienst, `integration_type:
 "service"` passt dazu (siehe `manifest.json`).
-**Status:** offen.
+**Status:** entschieden (D36, M6): keine Entities in v1.
 
 ## 7. Suchverhalten (`onedrive_search`)
 **Frage:** Graph-Suche (`/me/drive/root/search(q='...')`) ist global über das ganze

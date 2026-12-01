@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Nächtlich, damit geänderte Prüfungen von hassfest/HACS auch ohne Push auffallen (D34).
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 jobs:
@@ -15,7 +18,10 @@ jobs:
         run: |
           MANIFEST_VERSION=$(python3 -c "import json;print(json.load(open('custom_components/onedrive_mcp/manifest.json'))['version'])")
           echo "manifest.json version: $MANIFEST_VERSION"
-          grep -q "$MANIFEST_VERSION" CHANGELOG.md || (echo "Version $MANIFEST_VERSION nicht in CHANGELOG.md gefunden" && exit 1)
+          grep -q "^## \[$MANIFEST_VERSION\]" CHANGELOG.md || (echo "Abschnitt ## [$MANIFEST_VERSION] fehlt in CHANGELOG.md" && exit 1)
+          PYPROJECT_VERSION=$(python3 -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "pyproject.toml version: $PYPROJECT_VERSION"
+          [ "$PYPROJECT_VERSION" = "$MANIFEST_VERSION" ] || (echo "pyproject.toml ($PYPROJECT_VERSION) und manifest.json ($MANIFEST_VERSION) weichen ab" && exit 1)
 
   hassfest:
     runs-on: ubuntu-latest

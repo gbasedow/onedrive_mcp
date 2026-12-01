@@ -365,7 +365,19 @@ async def test_daily_limit(hass: HomeAssistant, loaded_entry: MockConfigEntry, a
 
     text = _err(await _call(loaded_entry, {"path": "/b.txt"}))  # Vorschau schon abgelehnt, kein Code
     assert "daily delete limit" in text
-    assert _audit(loaded_entry)[0]["error"] == "daily_delete_limit"
+    entry = _audit(loaded_entry)[0]
+    assert (entry["error"], entry["count"]) == ("daily_delete_limit", 1)  # D37: Anzahl auch im Fehler
+
+
+async def test_daily_limit_error_counts_folder_contents(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    _set_options(hass, loaded_entry, **{CONF_MAX_DELETE_PER_DAY: 3})
+    _folder_tree(aioclient_mock)
+
+    assert "would move 7 items" in _err(await _call(loaded_entry, {"path": "/Alt"}))
+    entry = _audit(loaded_entry)[0]
+    assert (entry["error"], entry["count"], entry["path"]) == ("daily_delete_limit", 7, "/Alt")
 
 
 async def test_daily_limit_checked_again_on_confirmation(
@@ -384,6 +396,35 @@ async def test_daily_limit_checked_again_on_confirmation(
 
     assert "daily delete limit" in _err(await _call(loaded_entry, {"path": "/a.txt", "confirm_token": token_a}))
     assert [url for url, _headers in _deletes(aioclient_mock)] == [f"{ITEMS}/F2"]
+    entry = _audit(loaded_entry)[0]
+    assert (entry["error"], entry["count"]) == ("daily_delete_limit", 1)
+
+
+async def test_limit_checked_again_right_before_delete(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Löscht ein anderer Aufruf zwischen Plan und Ausführung, greift die Prüfung unmittelbar vor dem Löschen (D32)."""
+    _set_options(hass, loaded_entry, **{CONF_MAX_DELETE_PER_DAY: 1})
+    aioclient_mock.get(str(item_url("/a.txt")), json=FILE)
+    aioclient_mock.delete(f"{ITEMS}/F1", status=HTTPStatus.NO_CONTENT)
+    token = _ok(await _call(loaded_entry, {"path": "/a.txt"}))["confirm_token"]
+
+    real_check = delete_tool._check_limit
+    calls = 0
+
+    def check_then_delete_elsewhere(context: Any, path: str, count: int, *, complete: bool) -> dict[str, int] | None:
+        nonlocal calls
+        calls += 1
+        info = real_check(context, path, count, complete=complete)
+        if calls == 1:  # nach der Prüfung im Plan: ein gleichzeitiger Aufruf verbraucht das Limit
+            context.deletes.add(1)
+        return info
+
+    monkeypatch.setattr(delete_tool, "_check_limit", check_then_delete_elsewhere)
+
+    assert "daily delete limit" in _err(await _call(loaded_entry, {"path": "/a.txt", "confirm_token": token}))
+    assert _deletes(aioclient_mock) == []
+    assert _used(loaded_entry) == 1
 
 
 async def test_concurrent_confirmations_respect_limit(
@@ -418,6 +459,8 @@ async def test_incomplete_count_refused_only_with_limit(
     _set_options(hass, loaded_entry, **{CONF_MAX_DELETE_PER_DAY: 1000})
     text = _err(await _call(loaded_entry, {"path": "/Alt"}))
     assert "more than can be counted" in text
+    entry = _audit(loaded_entry)[0]
+    assert (entry["error"], entry["count"]) == ("daily_delete_limit", 3)  # Untergrenze: Ordner plus 2 gezählte
 
 
 async def test_without_limit_deletions_are_still_counted(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:

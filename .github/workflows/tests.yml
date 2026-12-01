@@ -18,6 +18,18 @@ jobs:
           python-version: "3.14"
       - name: Install dependencies
         run: pip install -r requirements_dev.txt
+      - name: Minimum HA version is tested (D34)
+        # hacs.json darf keine höhere Mindestversion verlangen als die HA-Version, mit der hier getestet wird.
+        run: |
+          python - <<'PY'
+          import json
+          from awesomeversion import AwesomeVersion
+          from homeassistant.const import __version__ as tested
+          minimum = json.load(open("hacs.json", encoding="utf-8"))["homeassistant"]
+          print(f"hacs.json homeassistant: {minimum}, tested with: {tested}")
+          if AwesomeVersion(minimum) > AwesomeVersion(tested):
+              raise SystemExit(f"hacs.json requires {minimum}, but the tests run with {tested}")
+          PY
       - name: Ruff
         run: |
           ruff check .

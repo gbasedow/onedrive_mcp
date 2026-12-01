@@ -463,6 +463,42 @@ async def test_move_conflict_and_not_a_folder(loaded_entry: MockConfigEntry, aio
     assert _writes(aioclient_mock) == []
 
 
+async def test_move_errors_name_target_in_audit(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """D37: Fehler von onedrive_move nennen im Audit-Log das beabsichtigte Ziel – vor und nach dem Plan."""
+    _err(await _call(loaded_entry, "onedrive_move", {"path": "/Archiv", "destination": "/archiv/Sub"}))
+    entry = _audit(loaded_entry)[0]
+    assert (entry["error"], entry["target"]) == ("invalid_arguments", "/archiv/Sub/Archiv")
+
+    _move_mocks(aioclient_mock, conflict=True)
+    _err(await _call(loaded_entry, "onedrive_move", {"path": "/a.txt", "destination": "/Archiv"}))
+    entry = _audit(loaded_entry)[0]
+    assert (entry["error"], entry["target"]) == ("conflict", "/Archiv/a.txt")
+
+    _err(await _call(loaded_entry, "onedrive_move", {"path": "/a.txt", "destination": "/Archiv", "confirm_token": "falsch"}))
+    entry = _audit(loaded_entry)[0]
+    assert (entry["error"], entry["target"]) == ("confirm_token_invalid", "/Archiv/a.txt")
+    assert _writes(aioclient_mock) == []
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {"path": "/a.txt", "destination": 5},
+        {"path": "/a.txt", "destination": "/x:y"},
+        {"path": "/a.txt", "destination": "/Archiv", "extra": 1},
+        {"destination": "/Archiv"},
+    ],
+)
+async def test_move_errors_without_destination_have_no_target(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, arguments: dict[str, Any]
+) -> None:
+    """Fehler, bevor das Ziel feststeht: Fehlermeldung ohne ``target`` (und kein interner Fehler)."""
+    _err(await _call(loaded_entry, "onedrive_move", arguments))
+    entry = _audit(loaded_entry)[0]
+    assert entry["outcome"] == "error"
+    assert "target" not in entry
+
+
 # --------------------------------------------------------------------------- onedrive_rename
 
 
@@ -501,6 +537,19 @@ async def test_rename_conflict_and_same_name(loaded_entry: MockConfigEntry, aioc
 
     assert "/b.txt already exists" in _err(await _call(loaded_entry, "onedrive_rename", {"path": "/a.txt", "new_name": "b.txt"}))
     assert "already has this name" in _err(await _call(loaded_entry, "onedrive_rename", {"path": "/a.txt", "new_name": "a.txt"}))
+    assert _writes(aioclient_mock) == []
+    # D37: Fehler von onedrive_rename nennen das beabsichtigte Ziel.
+    assert [(e["error"], e["target"]) for e in _audit(loaded_entry, 2)] == [("invalid_arguments", "/a.txt"), ("conflict", "/b.txt")]
+
+
+async def test_item_without_id_is_not_changed(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Liefert Graph ein Element ohne brauchbare ID, wird nichts geändert (Adressierung nur über die ID, D26)."""
+    aioclient_mock.get(str(item_url("/a.txt")), json={k: v for k, v in FILE.items() if k != "id"})
+    aioclient_mock.get(str(item_url("/b.txt")), status=HTTPStatus.NOT_FOUND)
+
+    _err(await _call(loaded_entry, "onedrive_rename", {"path": "/a.txt", "new_name": "b.txt"}))
+
+    assert _audit(loaded_entry)[0]["error"] == "invalid_response"
     assert _writes(aioclient_mock) == []
 
 

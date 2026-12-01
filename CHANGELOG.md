@@ -5,10 +5,26 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-01
+
+M6: Vorbereitung der Veröffentlichung. Kein Release – das erste Release folgt nach M7 (`onedrive_restore`).
+
 ### Hinzugefügt
-- Projektgerüst: `manifest.json`, `const.py`, `__init__.py` (Platzhalter, noch nicht funktionsfähig)
-- Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
-- `hacs.json`, `.gitignore`, `LICENSE` (MIT)
+- Audit-Log: Fehler `daily_delete_limit` nennen die Zahl der Elemente (`count`), die gelöscht worden wären; Fehler von
+  `onedrive_move` und `onedrive_rename` nennen das beabsichtigte Ziel (`target`) wie Vorschau und Ausführung (D37).
+- `manifest.json`: Kategorie `productivity_information.documents_photos` für Marketplace und Katalog (D34).
+- CI: Der Test-Job prüft, dass `hacs.json` keine höhere HA-Version verlangt als die getestete; `validate.yml` läuft
+  zusätzlich nachts und prüft, dass `pyproject.toml` und `manifest.json` dieselbe Version tragen (D34).
+- `docs/RELEASE.md`: Anleitung für Releases von Hand (D35).
+
+### Geändert
+- `hacs.json`: Mindestversion Home Assistant 2026.10.4 statt 2026.11.0 – die Version, mit der getestet wird (D34).
+  Wirkt laut Marketplace-Doku erst, sobald es Releases gibt.
+- Beschreibung von `onedrive_get_audit_log` nennt die Felder `deleted_today` und `max_delete_per_day`.
+- Intern: Der Zwei-Schritt-Ablauf mit Bestätigungscode liegt in `mcp/tools/two_step.py` statt in `organize.py`;
+  `delete.py` importiert keine privaten Namen mehr. Kein geändertes Verhalten (D37).
+- README überarbeitet: Installation über den Marketplace (ab HA 2026.11) bzw. HACS (2026.10), Einrichtung,
+  Tools mit Beispielen, Optionen, Sicherheit und Risiken, Grenzen.
 
 ## [0.4.0] - 2026-12-01
 
@@ -141,3 +157,6 @@ M1 (OAuth2-Spike).
 
 ## [0.0.1] - 2026-11-30
 - Repo angelegt, Architektur mit Claude geplant (siehe `docs/DECISIONS.md`)
+- Projektgerüst: `manifest.json`, `const.py`, `__init__.py` (Platzhalter, noch nicht funktionsfähig)
+- Planungsdokumente: `CLAUDE.md`, `SPEC.md`, `docs/DECISIONS.md`, `docs/OFFENE-PUNKTE.md`, `docs/START-PROMPT.md`
+- `hacs.json`, `.gitignore`, `LICENSE` (MIT)
