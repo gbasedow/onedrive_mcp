@@ -7,7 +7,10 @@ Microsoft nur bei OneDrive Personal; gelöschte Elemente liefert ``GET /me/drive
 * **Adressierung** (D39): über die Element-ID (``item_id`` aus ``onedrive_get_audit_log``), denn Elemente im Papierkorb
   haben keinen Pfad. Jede ID ist erlaubt, nicht nur selbst gelöschte.
 * **Im Papierkorb?** Ohne ``includeDeletedItems`` gefunden und ohne Facette ``deleted`` = liegt nicht im Papierkorb
-  (Fehler). Sonst muss Graph es mit ``includeDeletedItems=true`` finden.
+  (Fehler). Sonst sollte Graph es mit ``includeDeletedItems=true`` finden. Im Live-Test von 0.6.0 (D43) antwortete Graph
+  aber auch so mit 404: Dann gilt der neueste erfolgreiche Löscheintrag dieser ID im Audit-Log als Grundlage für
+  Vorschau und Ziel, und erst ``POST …/restore`` zeigt, ob das Element noch im Papierkorb liegt (404 -> ``not_found``).
+  Ohne Löscheintrag bleibt es bei ``not_found``.
 * **Ziel** (D40): ``destination`` (vorhandener Ordner) oder der ursprüngliche Ordner – zuerst aus dem Löscheintrag im
   Audit-Log, sonst aus ``parentReference`` von Graph; ist er unbekannt, muss ``destination`` angegeben werden. Der
   Zielordner wird immer ausdrücklich als ``parentReference.id`` mitgegeben (Graphs Standardverhalten ist nicht
@@ -15,7 +18,8 @@ Microsoft nur bei OneDrive Personal; gelöschte Elemente liefert ``GET /me/drive
 * **Konflikte** (D40): Liegt am Ziel schon ein Element gleichen Namens oder fehlt der ursprüngliche Ordner (z. B. selbst
   im Papierkorb), gibt es vorab einen Fehler mit Hinweis – nie ersetzen, nie automatisch umbenennen, keine Ordner
   anlegen. ``new_name`` stellt unter anderem Namen wieder her.
-* **Bindung** (D41): Der Code gilt nur für denselben Stand (Element-ID, eTag falls geliefert, Zielordner-ID, Name).
+* **Bindung** (D41, D43): Der Code gilt nur für denselben Stand (Element-ID, eTag falls geliefert, Zielordner-ID, Name,
+  Zeit des Löscheintrags).
 * **Tageszähler** (D41): ``deleted_today`` bleibt unverändert; kein eigenes Limit.
 * **Audit-Log** (D41): ``item_id``, ``path`` (ursprünglicher Pfad, falls bekannt), ``target``, ``count``.
 """
@@ -56,6 +60,11 @@ NOT_IN_BIN_MESSAGE: Final = (
     "No item with this item_id is in the OneDrive recycle bin (it may have been restored, permanently deleted, or removed "
     "when the recycle bin was emptied)"
 )
+# D43: Graph meldet das Element nicht, und es gibt keinen Löscheintrag, auf den sich die Vorschau stützen könnte.
+NOT_REPORTED_MESSAGE: Final = (
+    f"{NOT_IN_BIN_MESSAGE}. OneDrive does not report items in the recycle bin by item_id, so only items deleted with "
+    "onedrive_delete (listed in onedrive_get_audit_log) can be restored here; restore others in the OneDrive website"
+)
 
 
 def _item_id(arguments: dict[str, Any]) -> str:
@@ -94,8 +103,9 @@ def _original_path(entry: dict[str, Any] | None) -> str | None:
     return normalized if normalized != "/" else None
 
 
-async def _deleted_item(context: ToolContext, item_id: str) -> dict[str, Any]:
-    """Das Element im Papierkorb; Fehler, wenn es nicht (mehr) dort liegt."""
+async def _deleted_item(context: ToolContext, item_id: str) -> dict[str, Any] | None:
+    """Das Element im Papierkorb; Fehler, wenn es nachweislich nicht dort liegt; None, wenn Graph es auch mit
+    ``includeDeletedItems=true`` nicht liefert (im Live-Test der Normalfall, D43)."""
     url = item_by_id_url(item_id)
     if url is None:  # durch _item_id ausgeschlossen
         raise ArgumentError("item_id has an unexpected format", code="invalid_item_id")
@@ -116,7 +126,7 @@ async def _deleted_item(context: ToolContext, item_id: str) -> dict[str, Any]:
         return await context.graph.get_json(url, {"$select": RESTORE_SELECT, "includeDeletedItems": "true"})
     except GraphError as err:
         if err.code == "not_found":
-            raise ArgumentError(NOT_IN_BIN_MESSAGE, code="not_found") from err
+            return None
         raise
 
 
@@ -211,12 +221,17 @@ def build(context: ToolContext) -> Tool:
         facts: dict[str, Any] = {"item_id": item_id}
 
         async def plan() -> Plan:
-            item = await _deleted_item(context, item_id)
+            # Löscheintrag zuerst: Auch ein früher Fehler nennt so den ursprünglichen Pfad (D41, D43).
             entry = context.audit.last_with_item(tool=DELETE_NAME, outcome="ok", item_id=item_id)
             original = _original_path(entry)
             facts["path"] = original
+            found = await _deleted_item(context, item_id)
+            if found is None and original is None:
+                raise ArgumentError(NOT_REPORTED_MESSAGE, code="not_found")
+            # D43: Meldet Graph das Element nicht, stützen sich Vorschau und Ziel allein auf den Löscheintrag.
+            item: dict[str, Any] = found if found is not None else {}
+            graph_name = item.get("name") if found is not None else (original or "").rpartition("/")[2]
             folder_id, folder_path, source = await _target_folder(context, item, destination, original)
-            graph_name = item.get("name")
             name = _restored_name(new_name, graph_name, original)
             target = join_path(folder_path, name)
             facts["target"] = target
@@ -224,6 +239,7 @@ def build(context: ToolContext) -> Tool:
                 raise ArgumentError(f"{target} already exists; give new_name or destination", code="conflict", audit={"target": target})
 
             summary = item_summary(item) or {}
+            deleted_at = entry.get("time") if entry is not None else None
             logged = entry.get("count") if entry is not None else None
             if isinstance(logged, int) and not isinstance(logged, bool):
                 count: int | None = logged
@@ -236,10 +252,12 @@ def build(context: ToolContext) -> Tool:
                 "type": summary.get("type"),
                 "size": summary.get("size"),
                 "deleted_path": original,
-                "deleted_at": entry.get("time") if entry is not None else None,
+                "deleted_at": deleted_at,
                 "count": count,
                 "to": target,
                 "target_from": source,
+                # D43: "graph" = Graph hat das Element im Papierkorb gemeldet, "audit_log" = nur der Löscheintrag.
+                "item_from": "graph" if found is not None else "audit_log",
             }
             restore_url = item_restore_url(item_id)
             if restore_url is None:  # durch _item_id ausgeschlossen
@@ -249,13 +267,18 @@ def build(context: ToolContext) -> Tool:
                 body["name"] = new_name
 
             async def execute() -> dict[str, Any]:
-                restored = await context.graph.send_json("POST", restore_url, body)
+                try:
+                    restored = await context.graph.send_json("POST", restore_url, body)
+                except GraphError as err:
+                    if err.code == "not_found":  # nicht (mehr) im Papierkorb
+                        raise ArgumentError(NOT_IN_BIN_MESSAGE, code="not_found") from err
+                    raise
                 actual = restored.get("name")
                 path = join_path(folder_path, actual) if isinstance(actual, str) and actual else target
                 return {"restored": summary_with_path(restored, path), "from": "recycle_bin", "to": path}
 
             # D41: Der Code gilt nur für genau diesen Stand.
-            state = {"id": item_id, "etag": item.get("eTag"), "folder": folder_id, "name": name}
+            state = {"id": item_id, "etag": item.get("eTag"), "folder": folder_id, "name": name, "deleted_at": deleted_at}
             audit = {"path": original, "item_id": item_id, "target": target, "count": count}
             return Plan(preview, execute, audit, state)
 
