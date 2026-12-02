@@ -358,3 +358,21 @@ Element unter dem ursprünglichen Namen wiederhergestellt; Fehler und Audit-Log 
 ist immer der tatsächliche Pfad. Bleibt: Wird der Name zwischen Prüfung und Wiederherstellen am Ziel belegt, benennt Graph
 das andere Element um – nicht vermeidbar, weil Graph kein Konfliktverhalten anbietet.
 
+## D45 – Wiederherstellen nur über den ursprünglichen Ordner (0.6.3)
+Live-Test von 0.6.2 (2026-12-02): `POST …/restore` mit `{"parentReference": {"id": <anderer Ordner>}}` stellte die
+Datei trotzdem in ihrem ursprünglichen Ordner wieder her und benannte die dort liegende gleichnamige Datei in `k(1).txt`
+um. Graph ignoriert den Body also ganz (vgl. D44: `name`). Folge (Wahl des Nutzers, „nur Originalort, sicher“):
+- `onedrive_delete` speichert die ID des Elternordners im Löscheintrag (`parent_id`, neues Audit-Feld).
+- `onedrive_restore` bestimmt den ursprünglichen Ordner über diese ID (sonst über `parentReference` von Graph, falls Graph
+  das Element meldet). Ohne beides: `original_folder_unknown` (u. a. alle vor 0.6.3 gelöschten Elemente) mit Hinweis aufs
+  OneDrive-Web. Der Ordner muss vorhanden und nicht gelöscht sein (`original_folder_missing`) und heute denselben Pfad
+  haben wie beim Löschen (`original_folder_moved`; wie Graph sonst verfährt, ist nicht geklärt).
+- Der ursprüngliche Name muss in diesem Ordner frei sein (`conflict`, „rename or move that item first“); `destination`
+  und `new_name` helfen dagegen nicht. Sie werden nach dem Wiederherstellen per `PATCH` (verschieben/umbenennen,
+  Graph lehnt vergebene Namen dabei ab) ausgeführt; das Endziel wird vorher geprüft. Scheitert der zweite Schritt, nennt
+  der Fehler den Ort des wiederhergestellten Elements.
+- Den tatsächlichen Pfad nimmt das Tool aus Graphs Antwort (`parentReference.path` und `name`), sonst aus dem
+  ursprünglichen Ordner und dem gemeldeten Namen. Einen abweichend gemeldeten Namen benennt es nicht zurück.
+- Code gebunden an Element-ID, eTag, ursprünglichen Ordner, Zielordner, Pfad nach dem Wiederherstellen und Zeit des
+  Löscheintrags. Vorschau: `restored_at` (dort stellt OneDrive wieder her) und `to` (Endziel).
+- Nicht vermeidbar: Wird der Name zwischen Prüfung und Wiederherstellen belegt, benennt Graph das andere Element um.

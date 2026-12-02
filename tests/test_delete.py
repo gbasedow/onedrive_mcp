@@ -29,7 +29,15 @@ from custom_components.onedrive_mcp.mcp.tools import delete as delete_tool
 from .conftest import rpc
 
 ITEMS = f"{GRAPH_BASE_URL}/me/drive/items"
-FILE = {"id": "F1", "name": "a.txt", "size": 3, "lastModifiedDateTime": "2026-12-01T10:00:00Z", "file": {}, "eTag": '"{F1},1"'}
+FILE = {
+    "id": "F1",
+    "name": "a.txt",
+    "size": 3,
+    "lastModifiedDateTime": "2026-12-01T10:00:00Z",
+    "file": {},
+    "eTag": '"{F1},1"',
+    "parentReference": {"id": "ROOT", "path": "/drive/root:"},
+}
 FOLDER = {"id": "D1", "name": "Alt", "size": 300, "folder": {"childCount": 4}, "eTag": '"{D1},5"'}
 
 
@@ -126,7 +134,7 @@ async def test_delete_file_preview_then_code(loaded_entry: MockConfigEntry, aioc
     entry = _audit(loaded_entry)[0]
     assert (entry["level"], entry["outcome"], entry["count"], entry["item_id"]) == ("delete", "preview", 1, "F1")
     url = aioclient_mock.mock_calls[0][1]
-    assert url.query["$select"] == "id,name,size,lastModifiedDateTime,folder,file,eTag,specialFolder,root"
+    assert url.query["$select"] == "id,name,size,lastModifiedDateTime,folder,file,eTag,specialFolder,root,parentReference"
 
     payload = _ok(await _call(loaded_entry, {"path": "/a.txt", "confirm_token": preview["confirm_token"]}))
 
@@ -138,6 +146,7 @@ async def test_delete_file_preview_then_code(loaded_entry: MockConfigEntry, aioc
     assert deletes[0][1]["If-Match"] == '"{F1},1"'
     entry = _audit(loaded_entry)[0]
     assert (entry["outcome"], entry["detail"], entry["count"], entry["item_id"]) == ("ok", "confirmed_by_code", 1, "F1")
+    assert entry["parent_id"] == "ROOT"  # D45: Elternordner für onedrive_restore
     assert _used(loaded_entry) == 1
 
 

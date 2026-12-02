@@ -80,6 +80,7 @@ class AuditLog:
         replaced: Any = None,
         raw_count: Any = None,
         item_id: Any = None,
+        parent_id: Any = None,
     ) -> dict[str, Any]:
         """Einen Eintrag speichern. Nur Werte passenden Typs werden übernommen."""
         entry: dict[str, Any] = {
@@ -105,6 +106,8 @@ class AuditLog:
             entry["raw_count"] = raw_count  # Suche: von Graph gelieferte Einträge vor dem Filtern (D28)
         if isinstance(item_id, str) and item_id:
             entry["item_id"] = clean_text(item_id, MAX_ITEM_ID_CHARS)  # gelöschtes Element, z. B. zum Wiederherstellen (D33)
+        if isinstance(parent_id, str) and parent_id:
+            entry["parent_id"] = clean_text(parent_id, MAX_ITEM_ID_CHARS)  # Elternordner beim Löschen (D45)
         self._entries.append(entry)
         self._prune()
         self.on_change()
