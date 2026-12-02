@@ -37,5 +37,3 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
-          # Die Integration ist (noch) nicht in home-assistant/brands eingetragen.
-          ignore: brands
