@@ -39,8 +39,8 @@ Architektur siehe `SPEC.md`. Aktueller Stand: **1.0.0** – M7 umgesetzt und liv
   ignoriert auch den Zielordner – `onedrive_delete` speichert `parent_id`, Restore prüft den Originalordner über die ID
   und verschiebt/benennt erst danach (D45).
 
-Nächster Schritt: Der Nutzer legt das erste Release 1.0.0 an (`docs/RELEASE.md`, D35, D42). Offen bleibt nur
-`docs/OFFENE-PUNKTE.md` Punkt 10 (`ignore: brands` in der CI).
+Nächster Schritt: Der Nutzer legt das erste Release 1.0.0 an (`docs/RELEASE.md`, D35, D42). Alle Punkte in
+`docs/OFFENE-PUNKTE.md` sind geklärt; die HACS-Prüfung läuft ohne `ignore: brands` (Punkt 10).
 
 ## 3. Arbeitsregeln
 

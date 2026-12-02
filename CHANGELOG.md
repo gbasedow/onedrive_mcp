@@ -30,6 +30,7 @@ OneDrive liest und verwaltet.
 ### Geändert seit 0.6.3
 - Nur Version und Dokumentation. Der Live-Test von `onedrive_restore` mit 0.6.3 verlief wie erwartet; die
   Beobachtungen stehen in `docs/OFFENE-PUNKTE.md` (Punkt 9).
+- CI: Die HACS-Prüfung läuft ohne `ignore: brands`; das lokale Icon wird anerkannt (OFFENE-PUNKTE 10).
 
 ## [0.6.3] - 2026-12-02
 

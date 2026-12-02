@@ -95,4 +95,5 @@ gibt den Zielordner immer ausdrücklich an; Q1/Q2 betreffen nur Wettläufe zwisc
 **Frage:** Erkennt die HACS-Action das lokale Icon (`custom_components/onedrive_mcp/brand/icon.png`) an, sodass
 `ignore: brands` in `validate.yml` entfallen kann?
 **Vorschlag:** Nach 0.6.0 in einem eigenen kleinen PR ohne `ignore` probieren; bei roter CI zurück.
-**Status:** offen.
+**Status:** geklärt (PR #15, 2026-12-02): Die HACS-Action prüft die Brands mit dem lokalen Icon erfolgreich
+(„<Validation brands> completed“, alle 10 Prüfungen bestanden). `ignore: brands` ist aus `validate.yml` entfernt (D42).

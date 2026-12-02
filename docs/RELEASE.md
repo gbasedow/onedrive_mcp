@@ -44,5 +44,5 @@ gh release create X.Y.Z --target main --title X.Y.Z --notes-file notes.md
 
 - In Home Assistant erscheint das Update unter *Einstellungen* bei den Updates (Marketplace) bzw. in HACS; nach dem
   Installieren eines Updates Home Assistant neu starten (der Marketplace legt dafür eine Reparatur mit Neustart-Knopf an).
-- Für den Katalog (Auffinden ohne Link) ist das Icon seit 0.6.0 vorhanden (`brand/icon.png`, D42); offen ist noch die
-  HACS-Prüfung ohne `ignore` (OFFENE-PUNKTE 10) – siehe [Get into the catalog](https://contributors.home-assistant.io/marketplace/guides/catalog/).
+- Für den Katalog (Auffinden ohne Link) ist das Icon seit 0.6.0 vorhanden (`brand/icon.png`, D42), und die HACS-Prüfung
+  läuft seit 1.0.0 ohne `ignore: brands` (OFFENE-PUNKTE 10) – siehe [Get into the catalog](https://contributors.home-assistant.io/marketplace/guides/catalog/).
