@@ -331,7 +331,8 @@ Nutzer legt das erste Release 1.0.0 an; Korrekturen davor sind 0.6.x (Wahl des N
 weißer, schlichter Wolke im Blauverlauf #0364B8 → #28A8EA, transparenter Hintergrund; kein Microsoft-/OneDrive- oder
 Home-Assistant-Logo (D34). Variante mit Textzeilen verworfen (zu nah am Google-Docs-Symbol). Laut Marketplace-Doku
 genügt ein `brand`-Ordner mit `icon.png` für die Brand-Prüfung des Katalogs; `ignore: brands` in `validate.yml` bleibt,
-bis geklärt ist, ob die HACS-Action das lokale Icon anerkennt (OFFENE-PUNKTE 10).
+bis geklärt ist, ob die HACS-Action das lokale Icon anerkennt (OFFENE-PUNKTE 10). Nachtrag (1.0.0, PR #15): Sie erkennt
+es an; `ignore: brands` ist entfernt, die HACS-Prüfung läuft ohne Ausnahme.
 
 ## D43 – Wiederherstellen, wenn Graph das Element nicht meldet (0.6.1)
 Live-Test von 0.6.0 (2026-12-02): `GET /me/drive/items/{id}` liefert für Elemente im Papierkorb ohne und mit
