@@ -332,3 +332,16 @@ weißer, schlichter Wolke im Blauverlauf #0364B8 → #28A8EA, transparenter Hint
 Home-Assistant-Logo (D34). Variante mit Textzeilen verworfen (zu nah am Google-Docs-Symbol). Laut Marketplace-Doku
 genügt ein `brand`-Ordner mit `icon.png` für die Brand-Prüfung des Katalogs; `ignore: brands` in `validate.yml` bleibt,
 bis geklärt ist, ob die HACS-Action das lokale Icon anerkennt (OFFENE-PUNKTE 10).
+
+## D43 – Wiederherstellen, wenn Graph das Element nicht meldet (0.6.1)
+Live-Test von 0.6.0 (2026-12-02): `GET /me/drive/items/{id}` liefert für Elemente im Papierkorb ohne und mit
+`includeDeletedItems=true` `404 itemNotFound` – bei drei Elementen mit IDs der Form `…!s…`, davon eines zehn Sekunden
+nach dem Löschen; im OneDrive-Web lagen sie im Papierkorb. Die Doku (gelesen 2026-12-02, v1.0 und beta) beschreibt den
+Parameter unverändert. Folge (Wahl des Nutzers): Liefert Graph das Element in beiden Abfragen mit 404, aber gibt es einen
+erfolgreichen Löscheintrag dieser ID im Audit-Log (D40), stützen sich Vorschau (Name = letzter Teil des Pfads, `type`
+und `size` unbekannt), Ziel und Konfliktprüfung darauf; die Vorschau nennt `item_from: audit_log` (sonst `graph`). Der
+Code ist zusätzlich an die Zeit des Löscheintrags gebunden (ersetzt den fehlenden eTag). Antwortet `POST …/restore` mit
+404, ist das `not_found` (nicht mehr im Papierkorb). Ohne Löscheintrag bleibt es bei `not_found`, mit Hinweis aufs
+OneDrive-Web. Nur 404 löst den Rückfall aus, andere Fehler brechen ab. Der Löscheintrag wird vor der ersten Graph-Abfrage
+gelesen, damit auch frühe Fehler den ursprünglichen Pfad im Audit-Log tragen (D41). Ob `POST …/restore` bei diesen IDs
+funktioniert, klärt der erneute Live-Test (OFFENE-PUNKTE 9).

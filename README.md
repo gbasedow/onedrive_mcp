@@ -6,8 +6,8 @@ persönliches Microsoft OneDrive – an beliebigem Pfad, nicht nur in einem App-
 wiederherstellen; jede
 Änderung mit Vorschau und Bestätigungscode, jeder Aufruf im Audit-Log.
 
-> **Stand: 0.6.0.** Alle Tools sind fertig; `onedrive_restore` (neu in 0.6.0) ist nur mit nachgestellten Antworten
-> getestet, alle anderen mit einem echten OneDrive. Es gibt noch keine Releases: Nach dem Live-Test von
+> **Stand: 0.6.1.** Alle Tools sind fertig; `onedrive_restore` (neu in 0.6.0, korrigiert in 0.6.1) wird noch mit einem
+> echten OneDrive getestet, alle anderen sind es. Es gibt noch keine Releases: Nach dem Live-Test von
 > `onedrive_restore` folgt das erste als 1.0.0 (siehe [`SPEC.md`](SPEC.md) Abschnitt 7). Bis dahin installiert der
 > Marketplace bzw. HACS den neuesten Stand von `main`.
 
@@ -245,7 +245,10 @@ schauen; das Zugriffstoken für Claude Code nicht weitergeben.
   `onedrive_restore` nicht mehr möglich. Das Audit-Log nennt die Element-ID jedes gelöschten Elements – nach Ablauf
   der Aufbewahrung des Audit-Logs musst du die ID selbst kennen oder im Web wiederherstellen.
 - **Wiederherstellen:** Wie sich Microsoft bei Namenskonflikten oder fehlendem Ursprungsordner verhält, ist nicht
-  dokumentiert; die Integration prüft beides vorher selbst und stellt den Zielordner immer ausdrücklich ein.
+  dokumentiert; die Integration prüft beides vorher selbst und stellt den Zielordner immer ausdrücklich ein. Anders als
+  dokumentiert meldet Microsoft Elemente im Papierkorb über ihre ID nicht; die Integration stützt sich dann auf den
+  Löscheintrag im Audit-Log. Was außerhalb dieser Integration (z. B. im Web) gelöscht wurde oder nicht mehr im
+  Audit-Log steht, lässt sich deshalb nur im OneDrive-Web wiederherstellen.
 - **Löschvorschau:** Der Inhalt eines Ordners wird bis 1000 Elemente bzw. 200 aufgelistete Unterordner gezählt;
   darüber steht `count_complete: false`, und mit gesetztem Tageslimit wird ein solcher Ordner abgelehnt.
 - **Große Uploads** über 4 MB laufen in Teilstücken über eine Upload-Session; das ist mit nachgestellten Antworten

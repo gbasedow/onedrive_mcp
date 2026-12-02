@@ -5,6 +5,25 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-02
+
+Korrektur nach dem Live-Test von `onedrive_restore`. Kein Release – das erste (1.0.0) folgt nach dem erneuten Live-Test.
+
+### Behoben
+- `onedrive_restore` meldete für jedes Element im Papierkorb `not_found`: Microsoft Graph liefert Elemente im
+  Papierkorb über die ID nicht, auch nicht mit `includeDeletedItems=true` (beobachtet bei IDs der Form `…!s…`, auch
+  direkt nach dem Löschen) – anders als in Microsofts Doku beschrieben. Jetzt stützen sich Vorschau, Ziel und
+  Konfliktprüfung in diesem Fall auf den Löscheintrag im Audit-Log; ob das Element noch im Papierkorb liegt, zeigt
+  erst das Wiederherstellen selbst (sonst `not_found`). Ohne Löscheintrag gibt es weiter `not_found`, jetzt mit dem
+  Hinweis, solche Elemente im OneDrive-Web wiederherzustellen (D43).
+- Audit-Log: Fehler von `onedrive_restore` nennen den ursprünglichen Pfad aus dem Löscheintrag auch dann, wenn Graph
+  schon bei der ersten Abfrage scheitert.
+
+### Geändert
+- Vorschau von `onedrive_restore`: neues Feld `item_from` (`graph` = Microsoft hat das Element im Papierkorb gemeldet,
+  `audit_log` = nur der Löscheintrag; dann sind `type` und `size` `null`). Der Bestätigungscode ist zusätzlich an die
+  Zeit des Löscheintrags gebunden.
+
 ## [0.6.0] - 2026-12-01
 
 M7: Wiederherstellen aus dem Papierkorb. Kein Release – das erste (1.0.0) folgt nach dem Live-Test von

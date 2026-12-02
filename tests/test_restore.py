@@ -118,6 +118,7 @@ async def test_restore_to_original_folder_from_audit_log(loaded_entry: MockConfi
         "count": 1,
         "to": "/Docs/a.txt",
         "target_from": "audit_log",
+        "item_from": "graph",
     }
     assert _posts(aioclient_mock) == []
     entry = _audit(loaded_entry)
@@ -220,13 +221,171 @@ async def test_deleted_facet_without_include_parameter_counts_as_in_bin(
 
 
 async def test_item_not_found_anywhere(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Graph meldet das Element nicht, und es gibt keinen Löscheintrag: not_found mit Hinweis aufs OneDrive-Web (D43)."""
+    _log_delete(loaded_entry, item_id="R2")  # Löscheintrag einer anderen ID zählt nicht
     aioclient_mock.get(f"{ITEMS}/R1", status=HTTPStatus.NOT_FOUND)
 
     text = _err(await _call(loaded_entry, {"item_id": "R1"}))
 
     assert text.startswith("No item with this item_id is in the OneDrive recycle bin")
+    assert "only items deleted with onedrive_delete" in text
     assert len(aioclient_mock.mock_calls) == 2  # ohne und mit includeDeletedItems
-    assert (_audit(loaded_entry)["error"], _audit(loaded_entry)["item_id"]) == ("not_found", "R1")
+    assert _posts(aioclient_mock) == []
+    entry = _audit(loaded_entry)
+    assert (entry["error"], entry["item_id"], entry["path"]) == ("not_found", "R1", None)
+
+
+# --------------------------------------------------------------------------- Graph meldet das Element nicht (D43)
+
+
+def _not_reported(mock: AiohttpClientMocker) -> None:
+    """Live-Test 0.6.0: Graph antwortet ohne und mit ``includeDeletedItems=true`` mit 404."""
+    mock.get(f"{ITEMS}/R1?includeDeletedItems=true", status=HTTPStatus.NOT_FOUND)
+    mock.get(f"{ITEMS}/R1", status=HTTPStatus.NOT_FOUND)
+
+
+async def test_restore_from_audit_log_when_graph_does_not_report_item(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    _log_delete(loaded_entry, count=1)
+    deleted_at = _audit(loaded_entry)["time"]
+    _not_reported(aioclient_mock)
+    aioclient_mock.get(str(item_url("/Docs")), json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/a.txt")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.post(f"{ITEMS}/R1/restore", json={**DELETED, "deleted": None})
+
+    preview = _ok(await _call(loaded_entry, {"item_id": "R1"}))
+
+    assert preview["preview"] == {
+        "action": "restore",
+        "item_id": "R1",
+        "name": "a.txt",
+        "type": None,
+        "size": None,
+        "deleted_path": "/Docs/a.txt",
+        "deleted_at": deleted_at,
+        "count": 1,
+        "to": "/Docs/a.txt",
+        "target_from": "audit_log",
+        "item_from": "audit_log",
+    }
+    assert _posts(aioclient_mock) == []
+    assert _audit(loaded_entry)["outcome"] == "preview"
+
+    payload = _ok(await _call(loaded_entry, {"item_id": "R1", "confirm_token": preview["confirm_token"]}))
+
+    assert (payload["to"], payload["restored"]["path"]) == ("/Docs/a.txt", "/Docs/a.txt")
+    assert _posts(aioclient_mock) == [(f"{ITEMS}/R1/restore", {"parentReference": {"id": "D1"}})]
+    entry = _audit(loaded_entry)
+    assert (entry["outcome"], entry["detail"], entry["item_id"]) == ("ok", "confirmed_by_code", "R1")
+    assert (entry["path"], entry["target"], entry["count"]) == ("/Docs/a.txt", "/Docs/a.txt", 1)
+
+
+async def test_fallback_with_destination_and_new_name(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    _log_delete(loaded_entry, path="/Docs/Alt", count=4)
+    _not_reported(aioclient_mock)
+    aioclient_mock.get(str(item_url("/Archiv")), json=ARCHIVE)
+    aioclient_mock.get(str(item_url("/Archiv/Neu")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.post(f"{ITEMS}/R1/restore", json={"id": "R1", "name": "Neu", "folder": {}})
+    arguments = {"item_id": "R1", "destination": "/Archiv", "new_name": "Neu"}
+
+    preview = _ok(await _call(loaded_entry, arguments))
+    p = preview["preview"]
+    assert (p["name"], p["count"], p["to"], p["target_from"], p["item_from"]) == ("Alt", 4, "/Archiv/Neu", "destination", "audit_log")
+    _ok(await _call(loaded_entry, {**arguments, "confirm_token": preview["confirm_token"]}))
+
+    assert _posts(aioclient_mock) == [(f"{ITEMS}/R1/restore", {"parentReference": {"id": "D2"}, "name": "Neu"})]
+
+
+async def test_fallback_name_taken_at_target(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    _log_delete(loaded_entry)
+    _not_reported(aioclient_mock)
+    aioclient_mock.get(str(item_url("/Docs")), json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/a.txt")), json={"id": "NEU", "name": "a.txt", "file": {}})
+
+    text = _err(await _call(loaded_entry, {"item_id": "R1"}))
+
+    assert text == "/Docs/a.txt already exists; give new_name or destination"
+    entry = _audit(loaded_entry)
+    assert (entry["error"], entry["target"], entry["path"]) == ("conflict", "/Docs/a.txt", "/Docs/a.txt")
+
+
+async def test_fallback_original_folder_missing(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Der ursprüngliche Ordner liegt selbst im Papierkorb: wie bisher original_folder_missing (Testfall 1 im Live-Test)."""
+    _log_delete(loaded_entry, path="/Alt/Sub/a.txt")
+    _not_reported(aioclient_mock)
+    aioclient_mock.get(str(item_url("/Alt/Sub")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(f"{GRAPH_BASE_URL}/me/drive/root:/Alt:/children", json={"value": []})  # Rückfall D22
+
+    assert _err(await _call(loaded_entry, {"item_id": "R1"})).startswith("The original folder /Alt/Sub no longer exists")
+    assert _audit(loaded_entry)["error"] == "original_folder_missing"
+
+
+@pytest.mark.parametrize("reported", [False, True])
+async def test_restore_not_found_when_executing(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, reported: bool) -> None:
+    """Antwortet Graph beim Wiederherstellen mit 404, liegt das Element nicht (mehr) im Papierkorb."""
+    _log_delete(loaded_entry)
+    if reported:
+        _in_bin(aioclient_mock)
+    else:
+        _not_reported(aioclient_mock)
+    aioclient_mock.get(str(item_url("/Docs")), json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/a.txt")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.post(f"{ITEMS}/R1/restore", status=HTTPStatus.NOT_FOUND)
+    token = _ok(await _call(loaded_entry, {"item_id": "R1"}))["confirm_token"]
+
+    text = _err(await _call(loaded_entry, {"item_id": "R1", "confirm_token": token}))
+
+    assert text == restore_tool.NOT_IN_BIN_MESSAGE
+    entry = _audit(loaded_entry)
+    assert (entry["error"], entry["item_id"], entry["path"], entry["target"]) == ("not_found", "R1", "/Docs/a.txt", "/Docs/a.txt")
+
+
+async def test_fallback_token_bound_to_delete_entry(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ohne eTag bindet die Zeit des Löscheintrags: neuer Löscheintrag derselben ID -> changed_since_preview."""
+    _log_delete(loaded_entry)
+    _not_reported(aioclient_mock)
+    aioclient_mock.get(str(item_url("/Docs")), json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/a.txt")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.post(f"{ITEMS}/R1/restore", json=DELETED)
+    token = _ok(await _call(loaded_entry, {"item_id": "R1"}))["confirm_token"]
+    audit = loaded_entry.runtime_data.audit.audit
+    later = audit._clock() + 5
+    monkeypatch.setattr(audit, "_clock", lambda: later)
+    _log_delete(loaded_entry)  # gleicher Pfad, gleiche ID, spätere Zeit
+
+    text = _err(await _call(loaded_entry, {"item_id": "R1", "confirm_token": token}))
+
+    assert "changed since the preview" in text
+    assert _posts(aioclient_mock) == []
+
+
+async def test_other_error_with_include_parameter_is_not_a_fallback(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Nur ein 404 heißt „Graph meldet das Element nicht“; jeder andere Fehler bricht ohne Rückfall ab."""
+    _log_delete(loaded_entry)
+    aioclient_mock.get(f"{ITEMS}/R1?includeDeletedItems=true", status=HTTPStatus.BAD_GATEWAY)
+    aioclient_mock.get(f"{ITEMS}/R1", status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(str(item_url("/Docs")), json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/a.txt")), status=HTTPStatus.NOT_FOUND)
+
+    _err(await _call(loaded_entry, {"item_id": "R1"}))
+
+    assert _audit(loaded_entry)["error"] == "server_error"
+
+
+async def test_error_names_original_path_before_graph(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Der Pfad aus dem Löscheintrag steht auch bei einem frühen Graph-Fehler im Audit-Log (D41, D43)."""
+    _log_delete(loaded_entry)
+    aioclient_mock.get(f"{ITEMS}/R1", status=HTTPStatus.FORBIDDEN)
+
+    _err(await _call(loaded_entry, {"item_id": "R1"}))
+
+    entry = _audit(loaded_entry)
+    assert (entry["error"], entry["item_id"], entry["path"]) == ("forbidden", "R1", "/Docs/a.txt")
 
 
 async def test_other_graph_error_is_not_retried_with_include_parameter(
