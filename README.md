@@ -6,10 +6,8 @@ persönliches Microsoft OneDrive – an beliebigem Pfad, nicht nur in einem App-
 wiederherstellen; jede
 Änderung mit Vorschau und Bestätigungscode, jeder Aufruf im Audit-Log.
 
-> **Stand: 0.6.3.** Alle Tools sind fertig; `onedrive_restore` (neu in 0.6.0, korrigiert in 0.6.1–0.6.3) wird noch mit einem
-> echten OneDrive getestet, alle anderen sind es. Es gibt noch keine Releases: Nach dem Live-Test von
-> `onedrive_restore` folgt das erste als 1.0.0 (siehe [`SPEC.md`](SPEC.md) Abschnitt 7). Bis dahin installiert der
-> Marketplace bzw. HACS den neuesten Stand von `main`.
+> **Stand: 1.0.0.** Alle zehn Tools sind fertig und mit einem echten OneDrive getestet. Updates kommen über Releases
+> (siehe [`CHANGELOG.md`](CHANGELOG.md)).
 
 ## Inhalt
 

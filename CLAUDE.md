@@ -17,7 +17,7 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
 `docs/DECISIONS.md` (D1–D45), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **M7 umgesetzt** (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
+Architektur siehe `SPEC.md`. Aktueller Stand: **1.0.0** – M7 umgesetzt und live getestet (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
 0.4.0 mit D30–D33 und 0.3.1 mit Korrekturen D26a, D27a, D28, D29):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
@@ -39,8 +39,8 @@ Architektur siehe `SPEC.md`. Aktueller Stand: **M7 umgesetzt** (0.6.0, D38–D42
   ignoriert auch den Zielordner – `onedrive_delete` speichert `parent_id`, Restore prüft den Originalordner über die ID
   und verschiebt/benennt erst danach (D45).
 
-Nächster Schritt: erneuter Live-Test von `onedrive_restore` mit 0.6.3 (offene Fragen in `docs/OFFENE-PUNKTE.md` Punkt 9), danach PR auf
-1.0.0; dann legt der Nutzer das erste Release an (D35, D42).
+Nächster Schritt: Der Nutzer legt das erste Release 1.0.0 an (`docs/RELEASE.md`, D35, D42). Offen bleibt nur
+`docs/OFFENE-PUNKTE.md` Punkt 10 (`ignore: brands` in der CI).
 
 ## 3. Arbeitsregeln
 
