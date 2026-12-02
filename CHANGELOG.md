@@ -5,6 +5,32 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-02
+
+Erstes Release. Home-Assistant-Integration mit eigenem MCP-Server, über die Claude dein persönliches Microsoft
+OneDrive liest und verwaltet.
+
+**Vor dem Benutzen:**
+- Ab Home Assistant 2026.11 über den Marketplace installieren, bei 2026.10 über HACS. Einrichten mit eigener
+  Azure-App (siehe README).
+- Ändernde und löschende Tools sind standardmäßig aus. Im Konfigurationsdialog einschalten und den Connector in Claude
+  danach neu verbinden.
+- `onedrive_restore` stellt nur Elemente wieder her, die mit `onedrive_delete` ab Version 0.6.3 gelöscht wurden. Alles
+  andere stellst du im OneDrive-Web wieder her.
+
+### Umfang
+- Lesen: `onedrive_list`, `onedrive_search`, `onedrive_download` (Text, Bilder, PDF-Text) und
+  `onedrive_get_audit_log`.
+- Ändern: `onedrive_create_folder`, `onedrive_upload`, `onedrive_move`, `onedrive_rename` und `onedrive_restore`.
+  Jedes Tool zeigt erst eine Vorschau und verlangt einen Bestätigungscode.
+- Löschen: `onedrive_delete`, nur in den Papierkorb, mit optionalem Tageslimit.
+- Jedes Tool lässt sich einzeln schalten. Für einzelne Tools kann der Bestätigungscode abgeschaltet werden. Jeder
+  Aufruf steht ohne Dateiinhalte im Audit-Log.
+
+### Geändert seit 0.6.3
+- Nur Version und Dokumentation. Der Live-Test von `onedrive_restore` mit 0.6.3 verlief wie erwartet; die
+  Beobachtungen stehen in `docs/OFFENE-PUNKTE.md` (Punkt 9).
+
 ## [0.6.3] - 2026-12-02
 
 Dritte Korrektur nach dem Live-Test von `onedrive_restore`. Kein Release – das erste (1.0.0) folgt nach dem Live-Test.

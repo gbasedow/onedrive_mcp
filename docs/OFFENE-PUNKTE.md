@@ -78,17 +78,18 @@ im Papierkorb liefert (`parentReference`, `deleted.state`, `eTag`), (Q4) Ordner 
 Wiederherstellen, (Q6) Fehlercodes.
 **Vorschlag:** Im Live-Test mit Testobjekten klären. Die Integration prüft Konflikt und Zielordner vorher selbst und
 gibt den Zielordner immer ausdrücklich an; Q1/Q2 betreffen nur Wettläufe zwischen Vorschau und Ausführung.
-**Status:** weitgehend geklärt (Live-Tests 0.6.0 und 0.6.1, 2026-12-02):
+**Status:** geklärt (Live-Tests 0.6.0–0.6.3, 2026-12-02); umgesetzt in 0.6.1–0.6.3 (D43–D45):
 - (Q1) Namenskonflikt: Graph benennt das **vorhandene** Element um (`M6-Test` → `M6-Test(1)`, `k.txt` → `k(1).txt`),
   ohne Fehler. Der Body (`name`, `parentReference`) wird ignoriert: immer ursprünglicher Ordner, ursprünglicher Name.
   Korrekturen in 0.6.2 (D44) und 0.6.3 (D45).
-- (Q2) nicht geprüft (ursprünglicher Ordner selbst im Papierkorb oder verschoben); die Integration lehnt beides ab
-  (D45).
+- (Q2) Wie Graph sich verhält, wenn der ursprüngliche Ordner selbst im Papierkorb liegt oder verschoben wurde, ist nicht
+  geprüft. Die Integration lehnt beides vorher ab (D45); im Live-Test mit 0.6.3 bestätigt (`original_folder_missing`,
+  auch mit `destination`).
 - (Q3) Graph liefert Elemente im Papierkorb über die ID gar nicht – `404 itemNotFound` ohne und mit
   `includeDeletedItems=true` (IDs `…!s…`, auch direkt nach dem Löschen); damit keine Felder. Korrektur in 0.6.1 (D43).
 - (Q4) Ordner kommen samt Inhalt zurück; ein vorher einzeln gelöschtes Kind bleibt im Papierkorb.
 - (Q5) Die ID bleibt gleich (Datei und Ordner).
-- (Q6) Beim Lesen `itemNotFound`; `POST …/restore` lieferte bisher keinen Fehler.
+- (Q6) Beim Lesen `itemNotFound`. `POST …/restore` lieferte in keinem Test einen Fehler, auch nicht bei Namenskonflikt.
 
 ## 10. `ignore: brands` in der CI
 **Frage:** Erkennt die HACS-Action das lokale Icon (`custom_components/onedrive_mcp/brand/icon.png`) an, sodass
