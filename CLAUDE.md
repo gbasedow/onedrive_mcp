@@ -16,8 +16,8 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 ## 2. Herkunft und Stand
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
-`docs/DECISIONS.md` (D1–D43), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **M7 umgesetzt** (0.6.0, D38–D42, Korrektur 0.6.1 mit D43; davor 0.5.0 mit D34–D37,
+`docs/DECISIONS.md` (D1–D44), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
+Architektur siehe `SPEC.md`. Aktueller Stand: **M7 umgesetzt** (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43 und 0.6.2 mit D44; davor 0.5.0 mit D34–D37,
 0.4.0 mit D30–D33 und 0.3.1 mit Korrekturen D26a, D27a, D28, D29):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
@@ -34,9 +34,10 @@ Architektur siehe `SPEC.md`. Aktueller Stand: **M7 umgesetzt** (0.6.0, D38–D42
 - M7: `mcp/tools/restore.py` (`onedrive_restore(item_id, destination?, new_name?)`, ORGANIZE, D38–D41): Papierkorb-Prüfung
   über `includeDeletedItems`, Zielordner aus `destination`/Audit-Log/Graph, Konflikte vorab als Fehler, Code an den Stand
   gebunden; Icon in `brand/` (D42). 0.6.1: Graph meldet Elemente im Papierkorb nicht (Live-Test) – Rückfall auf den
-  Löscheintrag im Audit-Log (D43).
+  Löscheintrag im Audit-Log (D43). 0.6.2: Graph stellt immer unter dem ursprünglichen Namen wieder her und benennt bei
+  Konflikt das vorhandene Element um – ursprünglicher Name muss frei sein, `new_name` danach per PATCH (D44).
 
-Nächster Schritt: erneuter Live-Test von `onedrive_restore` mit 0.6.1 (offene Fragen in `docs/OFFENE-PUNKTE.md` Punkt 9), danach PR auf
+Nächster Schritt: erneuter Live-Test von `onedrive_restore` mit 0.6.2 (offene Fragen in `docs/OFFENE-PUNKTE.md` Punkt 9), danach PR auf
 1.0.0; dann legt der Nutzer das erste Release an (D35, D42).
 
 ## 3. Arbeitsregeln

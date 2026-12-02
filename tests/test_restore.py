@@ -71,6 +71,10 @@ def _posts(mock: AiohttpClientMocker) -> list[tuple[str, Any]]:
     return [(str(url), data) for method, url, data, _headers in mock.mock_calls if method.upper() == "POST"]
 
 
+def _patches(mock: AiohttpClientMocker) -> list[tuple[str, Any]]:
+    return [(str(url), data) for method, url, data, _headers in mock.mock_calls if method.upper() == "PATCH"]
+
+
 def _log_delete(entry: MockConfigEntry, *, path: str = "/Docs/a.txt", count: int = 1, item_id: str = "R1", outcome: str = "ok") -> None:
     entry.runtime_data.audit.audit.record(
         tool="onedrive_delete", level="delete", outcome=outcome, path=path, count=count, user="u", item_id=item_id
@@ -285,8 +289,10 @@ async def test_fallback_with_destination_and_new_name(loaded_entry: MockConfigEn
     _log_delete(loaded_entry, path="/Docs/Alt", count=4)
     _not_reported(aioclient_mock)
     aioclient_mock.get(str(item_url("/Archiv")), json=ARCHIVE)
+    aioclient_mock.get(str(item_url("/Archiv/Alt")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.get(str(item_url("/Archiv/Neu")), status=HTTPStatus.NOT_FOUND)
-    aioclient_mock.post(f"{ITEMS}/R1/restore", json={"id": "R1", "name": "Neu", "folder": {}})
+    aioclient_mock.post(f"{ITEMS}/R1/restore", json={"id": "R1", "name": "Alt", "folder": {}})
+    aioclient_mock.patch(f"{ITEMS}/R1", json={"id": "R1", "name": "Neu", "folder": {}})
     arguments = {"item_id": "R1", "destination": "/Archiv", "new_name": "Neu"}
 
     preview = _ok(await _call(loaded_entry, arguments))
@@ -294,7 +300,9 @@ async def test_fallback_with_destination_and_new_name(loaded_entry: MockConfigEn
     assert (p["name"], p["count"], p["to"], p["target_from"], p["item_from"]) == ("Alt", 4, "/Archiv/Neu", "destination", "audit_log")
     _ok(await _call(loaded_entry, {**arguments, "confirm_token": preview["confirm_token"]}))
 
-    assert _posts(aioclient_mock) == [(f"{ITEMS}/R1/restore", {"parentReference": {"id": "D2"}, "name": "Neu"})]
+    assert _posts(aioclient_mock) == [(f"{ITEMS}/R1/restore", {"parentReference": {"id": "D2"}})]
+    assert _patches(aioclient_mock) == [(f"{ITEMS}/R1", {"name": "Neu"})]
+    assert _audit(loaded_entry)["target"] == "/Archiv/Neu"
 
 
 async def test_fallback_name_taken_at_target(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
@@ -305,7 +313,7 @@ async def test_fallback_name_taken_at_target(loaded_entry: MockConfigEntry, aioc
 
     text = _err(await _call(loaded_entry, {"item_id": "R1"}))
 
-    assert text == "/Docs/a.txt already exists; give new_name or destination"
+    assert text == "/Docs/a.txt already exists; give destination"
     entry = _audit(loaded_entry)
     assert (entry["error"], entry["target"], entry["path"]) == ("conflict", "/Docs/a.txt", "/Docs/a.txt")
 
@@ -495,26 +503,87 @@ async def test_name_taken_at_target(loaded_entry: MockConfigEntry, aioclient_moc
 
     text = _err(await _call(loaded_entry, {"item_id": "R1"}))
 
-    assert text == "/Docs/a.txt already exists; give new_name or destination"
+    assert text == "/Docs/a.txt already exists; give destination"
     assert _posts(aioclient_mock) == []
     entry = _audit(loaded_entry)
     assert (entry["error"], entry["target"], entry["path"], entry["item_id"]) == ("conflict", "/Docs/a.txt", "/Docs/a.txt", "R1")
+
+
+async def test_original_name_taken_even_with_new_name(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Graph stellt unter dem ursprünglichen Namen wieder her und benennt sonst das vorhandene Element um (D44):
+    Der ursprüngliche Name muss auch mit new_name frei sein."""
+    _log_delete(loaded_entry)
+    _in_bin(aioclient_mock)
+    aioclient_mock.get(str(item_url("/Docs")), json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/a.txt")), json={"id": "NEU", "name": "a.txt", "file": {}})
+    aioclient_mock.get(str(item_url("/Docs/b.txt")), status=HTTPStatus.NOT_FOUND)
+
+    text = _err(await _call(loaded_entry, {"item_id": "R1", "new_name": "b.txt"}))
+
+    assert text == "/Docs/a.txt already exists; give destination (OneDrive restores under the original name)"
+    assert _posts(aioclient_mock) == []
+    entry = _audit(loaded_entry)
+    assert (entry["error"], entry["target"]) == ("conflict", "/Docs/a.txt")
+
+
+async def test_new_name_taken(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    _log_delete(loaded_entry)
+    _in_bin(aioclient_mock)
+    aioclient_mock.get(str(item_url("/Docs")), json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/a.txt")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(str(item_url("/Docs/b.txt")), json={"id": "NEU", "name": "b.txt", "file": {}})
+
+    text = _err(await _call(loaded_entry, {"item_id": "R1", "new_name": "b.txt"}))
+
+    assert text == "/Docs/b.txt already exists; give another new_name or destination"
+    assert _posts(aioclient_mock) == []
+    assert (_audit(loaded_entry)["error"], _audit(loaded_entry)["target"]) == ("conflict", "/Docs/b.txt")
 
 
 async def test_new_name(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
     _log_delete(loaded_entry)
     _in_bin(aioclient_mock)
     aioclient_mock.get(str(item_url("/Docs")), json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/a.txt")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.get(str(item_url("/Docs/b.txt")), status=HTTPStatus.NOT_FOUND)
-    aioclient_mock.post(f"{ITEMS}/R1/restore", json={**DELETED, "name": "b.txt"})
+    # Graph ignoriert "name" und stellt unter dem ursprünglichen Namen wieder her (D44); danach wird umbenannt.
+    aioclient_mock.post(f"{ITEMS}/R1/restore", json={**DELETED, "deleted": None})
+    aioclient_mock.patch(f"{ITEMS}/R1", json={**DELETED, "deleted": None, "name": "b.txt"})
 
     preview = _ok(await _call(loaded_entry, {"item_id": "R1", "new_name": " b.txt "}))
     assert (preview["preview"]["to"], preview["preview"]["name"]) == ("/Docs/b.txt", "a.txt")
     payload = _ok(await _call(loaded_entry, {"item_id": "R1", "new_name": " b.txt ", "confirm_token": preview["confirm_token"]}))
 
-    assert payload["to"] == "/Docs/b.txt"
-    assert _posts(aioclient_mock) == [(f"{ITEMS}/R1/restore", {"parentReference": {"id": "D1"}, "name": "b.txt"})]
+    assert (payload["to"], payload["restored"]["path"], payload["restored"]["name"]) == ("/Docs/b.txt", "/Docs/b.txt", "b.txt")
+    assert _posts(aioclient_mock) == [(f"{ITEMS}/R1/restore", {"parentReference": {"id": "D1"}})]  # nie "name"
+    assert _patches(aioclient_mock) == [(f"{ITEMS}/R1", {"name": "b.txt"})]
     assert _audit(loaded_entry)["target"] == "/Docs/b.txt"
+
+
+async def test_new_name_equal_to_original_needs_no_rename(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    _log_delete(loaded_entry)
+    _restorable(aioclient_mock)
+    token = _ok(await _call(loaded_entry, {"item_id": "R1", "new_name": "a.txt"}))["confirm_token"]
+
+    _ok(await _call(loaded_entry, {"item_id": "R1", "new_name": "a.txt", "confirm_token": token}))
+
+    assert len(_posts(aioclient_mock)) == 1
+    assert _patches(aioclient_mock) == []
+
+
+async def test_rename_after_restore_fails(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Wiederhergestellt, aber nicht umbenannt: Fehler mit dem tatsächlichen Pfad, auch im Audit-Log."""
+    _log_delete(loaded_entry)
+    _restorable(aioclient_mock)
+    aioclient_mock.get(str(item_url("/Docs/b.txt")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.patch(f"{ITEMS}/R1", status=HTTPStatus.CONFLICT)
+    token = _ok(await _call(loaded_entry, {"item_id": "R1", "new_name": "b.txt"}))["confirm_token"]
+
+    text = _err(await _call(loaded_entry, {"item_id": "R1", "new_name": "b.txt", "confirm_token": token}))
+
+    assert text.startswith("Restored to /Docs/a.txt, but renaming it to b.txt failed:")
+    entry = _audit(loaded_entry)
+    assert (entry["outcome"], entry["error"], entry["target"], entry["item_id"]) == ("error", "conflict", "/Docs/a.txt", "R1")
 
 
 async def test_destination(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
@@ -647,6 +716,25 @@ async def test_changed_since_preview(loaded_entry: MockConfigEntry, aioclient_mo
     assert _audit(loaded_entry)["error"] == "changed_since_preview"
 
 
+async def test_token_bound_to_name_without_etag(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Ohne eTag bindet der Name: heißt das Element bei der Bestätigung anders, wird nichts getan."""
+    no_etag = {k: v for k, v in DELETED.items() if k != "eTag"}
+    _in_bin(aioclient_mock, {**no_etag, "parentReference": {"id": "D1"}})
+    aioclient_mock.get(f"{ITEMS}/D1", json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/a.txt")), status=HTTPStatus.NOT_FOUND)
+    token = _ok(await _call(loaded_entry, {"item_id": "R1"}))["confirm_token"]
+    aioclient_mock.clear_requests()
+    _in_bin(aioclient_mock, {**no_etag, "name": "c.txt", "parentReference": {"id": "D1"}})
+    aioclient_mock.get(f"{ITEMS}/D1", json=DOCS)
+    aioclient_mock.get(str(item_url("/Docs/c.txt")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.post(f"{ITEMS}/R1/restore", json=DELETED)
+
+    text = _err(await _call(loaded_entry, {"item_id": "R1", "confirm_token": token}))
+
+    assert "changed since the preview" in text
+    assert _posts(aioclient_mock) == []
+
+
 async def test_name_taken_between_preview_and_confirmation(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
     _log_delete(loaded_entry)
     _restorable(aioclient_mock)
@@ -684,6 +772,7 @@ async def test_restored_path_uses_name_from_graph(loaded_entry: MockConfigEntry,
     payload = _ok(await _call(loaded_entry, {"item_id": "R1", "confirm_token": token}))
 
     assert (payload["to"], payload["restored"]["path"]) == ("/Docs/a (1).txt", "/Docs/a (1).txt")
+    assert _audit(loaded_entry)["target"] == "/Docs/a (1).txt"  # D44: tatsächlicher Pfad, nicht der geplante
 
 
 async def test_token_used_once(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:

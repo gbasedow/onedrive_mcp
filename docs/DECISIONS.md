@@ -345,3 +345,16 @@ Code ist zusätzlich an die Zeit des Löscheintrags gebunden (ersetzt den fehlen
 OneDrive-Web. Nur 404 löst den Rückfall aus, andere Fehler brechen ab. Der Löscheintrag wird vor der ersten Graph-Abfrage
 gelesen, damit auch frühe Fehler den ursprünglichen Pfad im Audit-Log tragen (D41). Ob `POST …/restore` bei diesen IDs
 funktioniert, klärt der erneute Live-Test (OFFENE-PUNKTE 9).
+
+## D44 – Graph stellt unter dem ursprünglichen Namen wieder her (0.6.2)
+Live-Test von 0.6.1 (2026-12-02): `POST …/restore` funktioniert für Elemente, die Graph per ID nicht meldet (D43); ID
+bleibt gleich, Ordner kommen samt Inhalt zurück. Aber: Mit `{"parentReference": {"id": …}, "name": "M6-Test alt"}` für
+einen Ordner ignorierte Graph `name`, stellte ihn als `M6-Test` wieder her und benannte den am Ziel schon vorhandenen
+Ordner `M6-Test` in `M6-Test(1)` um – ohne Fehler. Folge (Wahl des Nutzers): Der ursprüngliche Name (von Graph, sonst
+aus dem Pfad des Löscheintrags) muss am Zielordner immer frei sein, auch mit `new_name`; sonst `conflict` („give
+destination“). Der Body enthält nie `name`; `new_name` wird danach per `PATCH` (Konfliktverhalten wie
+`onedrive_rename`: Fehler) umbenannt, nachdem auch dieser Name vorab geprüft wurde. Scheitert das Umbenennen, ist das
+Element unter dem ursprünglichen Namen wiederhergestellt; Fehler und Audit-Log nennen diesen Pfad. `target` im Audit-Log
+ist immer der tatsächliche Pfad. Bleibt: Wird der Name zwischen Prüfung und Wiederherstellen am Ziel belegt, benennt Graph
+das andere Element um – nicht vermeidbar, weil Graph kein Konfliktverhalten anbietet.
+

@@ -5,6 +5,22 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-02
+
+Zweite Korrektur nach dem Live-Test von `onedrive_restore`. Kein Release – das erste (1.0.0) folgt nach dem Live-Test.
+
+### Behoben
+- `onedrive_restore` mit `new_name` konnte ein **anderes** Element umbenennen: Microsoft Graph ignoriert den neuen Namen
+  beim Wiederherstellen, stellt unter dem ursprünglichen Namen wieder her und benennt bei gleichem Namen das schon
+  vorhandene Element um (im Live-Test wurde so ein Ordner `M6-Test` zu `M6-Test(1)`). Jetzt muss der ursprüngliche
+  Name am Ziel immer frei sein, sonst gibt es vorab `conflict` mit dem Hinweis auf `destination`; `new_name` wird nach
+  dem Wiederherstellen als Umbenennung ausgeführt, nachdem auch dieser Name geprüft wurde. Scheitert das Umbenennen,
+  nennt die Meldung den tatsächlichen Pfad (D44).
+- Audit-Log: `target` von `onedrive_restore` ist der tatsächliche Pfad nach dem Wiederherstellen, nicht der geplante.
+
+### Geändert
+- Fehlertext bei vergebenem Namen: „… already exists; give destination“ (statt „give new_name or destination“).
+
 ## [0.6.1] - 2026-12-02
 
 Korrektur nach dem Live-Test von `onedrive_restore`. Kein Release – das erste (1.0.0) folgt nach dem erneuten Live-Test.

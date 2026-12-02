@@ -6,7 +6,7 @@ persönliches Microsoft OneDrive – an beliebigem Pfad, nicht nur in einem App-
 wiederherstellen; jede
 Änderung mit Vorschau und Bestätigungscode, jeder Aufruf im Audit-Log.
 
-> **Stand: 0.6.1.** Alle Tools sind fertig; `onedrive_restore` (neu in 0.6.0, korrigiert in 0.6.1) wird noch mit einem
+> **Stand: 0.6.2.** Alle Tools sind fertig; `onedrive_restore` (neu in 0.6.0, korrigiert in 0.6.1 und 0.6.2) wird noch mit einem
 > echten OneDrive getestet, alle anderen sind es. Es gibt noch keine Releases: Nach dem Live-Test von
 > `onedrive_restore` folgt das erste als 1.0.0 (siehe [`SPEC.md`](SPEC.md) Abschnitt 7). Bis dahin installiert der
 > Marketplace bzw. HACS den neuesten Stand von `main`.
@@ -179,9 +179,10 @@ Claude:  onedrive_create_folder {"path": "/Projekte/2027", "confirm_token": "eyJ
 - `onedrive_restore(item_id, destination?, new_name?)` – Datei oder Ordner **aus dem Papierkorb wiederherstellen**.
   Elemente im Papierkorb haben keinen Pfad; die `item_id` steht im Audit-Log beim Eintrag von `onedrive_delete`.
   Ohne `destination` geht das Element in seinen ursprünglichen Ordner (bekannt aus dem Audit-Log, sonst von Microsoft),
-  mit `destination` in diesen vorhandenen Ordner, mit `new_name` unter anderem Namen. Ersetzt wird nie: Ist der Name
-  am Ziel vergeben oder gibt es den ursprünglichen Ordner nicht mehr (z. B. weil er selbst im Papierkorb liegt), kommt
-  ein Fehler mit Hinweis. Die Vorschau nennt ursprünglichen Pfad, Löschzeit und Anzahl aus dem Audit-Log, sofern
+  mit `destination` in diesen vorhandenen Ordner, mit `new_name` unter anderem Namen (Microsoft stellt immer unter dem
+  ursprünglichen Namen wieder her; die Integration benennt danach um). Ersetzt oder umbenannt wird nie etwas anderes:
+  Ist der ursprüngliche Name (oder `new_name`) am Ziel vergeben oder gibt es den ursprünglichen Ordner nicht mehr
+  (z. B. weil er selbst im Papierkorb liegt), kommt vorab ein Fehler mit Hinweis. Die Vorschau nennt ursprünglichen Pfad, Löschzeit und Anzahl aus dem Audit-Log, sofern
   vorhanden. Der Tageszähler fürs Löschen bleibt unverändert. Laut Microsoft gibt es das nur bei OneDrive Personal.
   *Beispiel:* „Stell den gestern gelöschten Ordner /Projekte/Alt wieder her" → Claude sucht im Audit-Log die
   `item_id` → `{"item_id": "ED94…!s96f4…"}`
@@ -244,8 +245,9 @@ schauen; das Zugriffstoken für Claude Code nicht weitergeben.
 - **Papierkorb:** Microsoft leert den Papierkorb nach eigenen Regeln automatisch; danach ist auch
   `onedrive_restore` nicht mehr möglich. Das Audit-Log nennt die Element-ID jedes gelöschten Elements – nach Ablauf
   der Aufbewahrung des Audit-Logs musst du die ID selbst kennen oder im Web wiederherstellen.
-- **Wiederherstellen:** Wie sich Microsoft bei Namenskonflikten oder fehlendem Ursprungsordner verhält, ist nicht
-  dokumentiert; die Integration prüft beides vorher selbst und stellt den Zielordner immer ausdrücklich ein. Anders als
+- **Wiederherstellen:** Bei gleichem Namen am Ziel benennt Microsoft das **vorhandene** Element um, statt einen Fehler
+  zu melden; die Integration prüft den Namen deshalb vorher und stellt den Zielordner immer ausdrücklich ein. Wird der
+  Name genau zwischen Prüfung und Wiederherstellen belegt, lässt sich das nicht verhindern. Anders als
   dokumentiert meldet Microsoft Elemente im Papierkorb über ihre ID nicht; die Integration stützt sich dann auf den
   Löscheintrag im Audit-Log. Was außerhalb dieser Integration (z. B. im Web) gelöscht wurde oder nicht mehr im
   Audit-Log steht, lässt sich deshalb nur im OneDrive-Web wiederherstellen.
