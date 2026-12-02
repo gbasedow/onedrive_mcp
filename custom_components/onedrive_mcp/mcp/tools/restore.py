@@ -15,9 +15,12 @@ Microsoft nur bei OneDrive Personal; gelöschte Elemente liefert ``GET /me/drive
   Audit-Log, sonst aus ``parentReference`` von Graph; ist er unbekannt, muss ``destination`` angegeben werden. Der
   Zielordner wird immer ausdrücklich als ``parentReference.id`` mitgegeben (Graphs Standardverhalten ist nicht
   dokumentiert).
-* **Konflikte** (D40): Liegt am Ziel schon ein Element gleichen Namens oder fehlt der ursprüngliche Ordner (z. B. selbst
-  im Papierkorb), gibt es vorab einen Fehler mit Hinweis – nie ersetzen, nie automatisch umbenennen, keine Ordner
-  anlegen. ``new_name`` stellt unter anderem Namen wieder her.
+* **Konflikte** (D40, D44): Liegt am Ziel schon ein Element gleichen Namens oder fehlt der ursprüngliche Ordner (z. B.
+  selbst im Papierkorb), gibt es vorab einen Fehler mit Hinweis – nie ersetzen, nie automatisch umbenennen, keine Ordner
+  anlegen. Graph stellt immer unter dem **ursprünglichen** Namen wieder her (``name`` im Body wird ignoriert) und benennt
+  bei Namensgleichheit das **vorhandene** Element um (Live-Test 0.6.1). Deshalb muss der ursprüngliche Name am Ziel
+  immer frei sein, auch mit ``new_name``; ``new_name`` benennt das Element danach per ``PATCH`` um (vorher ebenfalls
+  geprüft).
 * **Bindung** (D41, D43): Der Code gilt nur für denselben Stand (Element-ID, eTag falls geliefert, Zielordner-ID, Name,
   Zeit des Löscheintrags).
 * **Tageszähler** (D41): ``deleted_today`` bleibt unverändert; kein eigenes Limit.
@@ -27,6 +30,8 @@ Microsoft nur bei OneDrive Personal; gelöschte Elemente liefert ``GET /me/drive
 from __future__ import annotations
 
 from typing import Any, Final
+
+from yarl import URL
 
 from ...audit import MAX_PATH_CHARS as AUDIT_PATH_CHARS
 from ...audit import clean_text
@@ -49,7 +54,7 @@ from .common import (
     tool_error,
 )
 from .delete import NAME as DELETE_NAME
-from .two_step import TOKEN_SCHEMA, TWO_STEP, Plan, run_two_step, summary_with_path
+from .two_step import TOKEN_SCHEMA, TWO_STEP, Plan, id_url, run_two_step, summary_with_path
 
 NAME: Final = "onedrive_restore"
 # deleted: liegt im Papierkorb; eTag: Bindung des Codes; parentReference: ursprünglicher Ordner, falls Graph ihn nennt.
@@ -195,15 +200,60 @@ async def _target_folder(context: ToolContext, item: dict[str, Any], destination
     return folder_id, folder_path, source
 
 
-def _restored_name(new_name: str | None, graph_name: Any, original: str | None) -> str:
-    """``new_name``, sonst der Name von Graph, sonst der letzte Teil des ursprünglichen Pfads."""
-    if new_name is not None:
-        return new_name
+def _restored_name(graph_name: Any, original: str | None) -> str:
+    """Name, unter dem Graph wiederherstellt (D44): der Name von Graph, sonst der letzte Teil des ursprünglichen Pfads."""
     if isinstance(graph_name, str) and graph_name:
         return graph_name
     if original is not None:
         return original.rpartition("/")[2]
     raise GraphError("invalid_response", "Microsoft Graph returned an item without name")
+
+
+async def _free_names(
+    context: ToolContext, folder_path: str, restored_name: str, new_name: str | None, facts: dict[str, Any]
+) -> tuple[str, str]:
+    """Pfad nach dem Wiederherstellen und Endziel (nach ``new_name``); Fehler, wenn einer der Namen vergeben ist.
+
+    D44: Graph stellt immer unter dem ursprünglichen Namen wieder her; ist er am Ziel vergeben, benennt Graph das
+    **vorhandene** Element um. Er muss daher immer frei sein – ``new_name`` hilft dagegen nicht, nur ``destination``.
+    """
+    restored_path = join_path(folder_path, restored_name)
+    facts["target"] = restored_path
+    if await exists_at(context.graph, restored_path) is not None:
+        hint = "give destination (OneDrive restores under the original name)" if new_name is not None else "give destination"
+        raise ArgumentError(f"{restored_path} already exists; {hint}", code="conflict", audit={"target": restored_path})
+    target = join_path(folder_path, new_name) if new_name is not None else restored_path
+    facts["target"] = target
+    if target != restored_path and await exists_at(context.graph, target) is not None:
+        message = f"{target} already exists; give another new_name or destination"
+        raise ArgumentError(message, code="conflict", audit={"target": target})
+    return restored_path, target
+
+
+async def _restore(
+    context: ToolContext, restore_url: URL, *, folder_id: str, folder_path: str, restored_path: str, new_name: str | None
+) -> tuple[dict[str, Any], str]:
+    """Wiederherstellen und, falls ``new_name``, danach umbenennen (D44); Ergebnis und tatsächlicher Pfad."""
+    # Kein "name" im Body: Graph ignoriert ihn (D44).
+    try:
+        restored = await context.graph.send_json("POST", restore_url, {"parentReference": {"id": folder_id}})
+    except GraphError as err:
+        if err.code == "not_found":  # nicht (mehr) im Papierkorb
+            raise ArgumentError(NOT_IN_BIN_MESSAGE, code="not_found") from err
+        raise
+    actual = restored.get("name")
+    path = join_path(folder_path, actual) if isinstance(actual, str) and actual else restored_path
+    if new_name is None or actual == new_name:
+        return restored, path
+    try:
+        rename_url = id_url(restored)
+        renamed = await context.graph.send_json("PATCH", rename_url, {"name": new_name})
+    except GraphError as err:
+        # Wiederhergestellt, aber nicht umbenannt: tatsächlichen Pfad nennen (Antwort und Audit-Log).
+        raise ArgumentError(
+            f"Restored to {path}, but renaming it to {new_name} failed: {err.message}", code=err.code, audit={"target": path}
+        ) from err
+    return renamed, join_path(folder_path, new_name)
 
 
 def build(context: ToolContext) -> Tool:
@@ -232,11 +282,8 @@ def build(context: ToolContext) -> Tool:
             item: dict[str, Any] = found if found is not None else {}
             graph_name = item.get("name") if found is not None else (original or "").rpartition("/")[2]
             folder_id, folder_path, source = await _target_folder(context, item, destination, original)
-            name = _restored_name(new_name, graph_name, original)
-            target = join_path(folder_path, name)
-            facts["target"] = target
-            if await exists_at(context.graph, target) is not None:
-                raise ArgumentError(f"{target} already exists; give new_name or destination", code="conflict", audit={"target": target})
+            restored_path, target = await _free_names(context, folder_path, _restored_name(graph_name, original), new_name, facts)
+            name = target.rpartition("/")[2]
 
             summary = item_summary(item) or {}
             deleted_at = entry.get("time") if entry is not None else None
@@ -262,24 +309,17 @@ def build(context: ToolContext) -> Tool:
             restore_url = item_restore_url(item_id)
             if restore_url is None:  # durch _item_id ausgeschlossen
                 raise ArgumentError("item_id has an unexpected format", code="invalid_item_id")
-            body: dict[str, Any] = {"parentReference": {"id": folder_id}}
-            if new_name is not None:
-                body["name"] = new_name
+            audit = {"path": original, "item_id": item_id, "target": target, "count": count}
 
             async def execute() -> dict[str, Any]:
-                try:
-                    restored = await context.graph.send_json("POST", restore_url, body)
-                except GraphError as err:
-                    if err.code == "not_found":  # nicht (mehr) im Papierkorb
-                        raise ArgumentError(NOT_IN_BIN_MESSAGE, code="not_found") from err
-                    raise
-                actual = restored.get("name")
-                path = join_path(folder_path, actual) if isinstance(actual, str) and actual else target
+                restored, path = await _restore(
+                    context, restore_url, folder_id=folder_id, folder_path=folder_path, restored_path=restored_path, new_name=new_name
+                )
+                audit["target"] = path  # D44: tatsächlicher Pfad (run_two_step liest das Audit erst nach execute)
                 return {"restored": summary_with_path(restored, path), "from": "recycle_bin", "to": path}
 
             # D41: Der Code gilt nur für genau diesen Stand.
             state = {"id": item_id, "etag": item.get("eTag"), "folder": folder_id, "name": name, "deleted_at": deleted_at}
-            audit = {"path": original, "item_id": item_id, "target": target, "count": count}
             return Plan(preview, execute, audit, state)
 
         params = {"item_id": item_id, "destination": destination, "new_name": new_name}
