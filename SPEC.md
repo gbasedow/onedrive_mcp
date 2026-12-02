@@ -109,7 +109,7 @@ Graph-Client über `aioresponses` oder ähnliches gemockt. CI-Workflow siehe
 | M4 | ORGANIZE-Tools (upload, create_folder, move, rename) + Bestätigungscode + Bestätigungs-Ausnahmen im Options-Flow (D23–D27) | erledigt (0.3.0) |
 | M5 | DELETE-Tool (in vorhandene Schalter und Bestätigungs-Ausnahmen eingereiht), nur Papierkorb, Tageslimit (D30–D33) | erledigt (0.4.0) |
 | M6 | Veröffentlichung vorbereitet (Marketplace/HACS, `hacs.json`, Kategorie, CI-Abgleich, nächtliche Prüfung), README, Zwei-Schritt-Modul, Audit-Ergänzungen (D34–D37) | erledigt (0.5.0) |
-| M7 | `onedrive_restore` (Wiederherstellen aus dem Papierkorb über die `item_id` aus dem Audit-Log, D38–D41), Icon (D42) | erledigt (0.6.0, Korrekturen 0.6.1 und 0.6.2 nach den Live-Tests, D43, D44); erneuter Live-Test offen, danach 1.0.0 als erstes Release (D35, D42) |
+| M7 | `onedrive_restore` (Wiederherstellen aus dem Papierkorb über die `item_id` aus dem Audit-Log, D38–D41), Icon (D42) | erledigt (0.6.0, Korrekturen 0.6.1–0.6.3 nach den Live-Tests, D43–D45); erneuter Live-Test offen, danach 1.0.0 als erstes Release (D35, D42) |
 
 ## 8. Risiken
 

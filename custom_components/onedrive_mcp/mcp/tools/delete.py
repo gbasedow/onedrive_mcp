@@ -41,7 +41,8 @@ from .two_step import TOKEN_SCHEMA, TWO_STEP, Plan, id_url, run_two_step, summar
 
 NAME: Final = "onedrive_delete"
 # eTag für If-Match, specialFolder/root für die Sperren.
-DELETE_SELECT: Final = f"{ITEM_SELECT},eTag,specialFolder,root"
+# parentReference: ID des Elternordners für onedrive_restore (D45).
+DELETE_SELECT: Final = f"{ITEM_SELECT},eTag,specialFolder,root,parentReference"
 CHILD_SELECT: Final = "id,name,size,folder,file"
 
 
@@ -212,7 +213,11 @@ def build(context: ToolContext) -> Tool:
 
             # D31: Der Code gilt nur für genau diesen Stand (gleiche ID, eTag und Zählung wie in der Vorschau).
             state = {"id": item_id, "etag": etag, "count": count, "complete": complete}
-            return Plan(preview, execute, {"path": path, "count": count, "item_id": item_id}, state)
+            # D45: Graph stellt nur in den ursprünglichen Ordner wieder her; seine ID braucht onedrive_restore zur Prüfung.
+            parent = item.get("parentReference")
+            parent_id = parent.get("id") if isinstance(parent, dict) else None
+            audit = {"path": path, "count": count, "item_id": item_id, "parent_id": parent_id}
+            return Plan(preview, execute, audit, state)
 
         return await run_two_step(context, NAME, arguments, {"path": path}, plan)
 

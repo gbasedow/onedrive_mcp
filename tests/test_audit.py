@@ -39,6 +39,12 @@ def test_record_fields_and_types() -> None:
     # Falsche Typen werden nicht übernommen.
     entry = log.record(tool="t", level="read", outcome="error", path=5, count=True, error=["x"])
     assert (entry["path"], entry["count"], "error" in entry) == (None, None, False)
+    # D45: Elternordner beim Löschen; nur als nicht leere Zeichenkette, gekürzt.
+    entry = log.record(tool="onedrive_delete", level="delete", outcome="ok", item_id="I1", parent_id="P1")
+    assert (entry["item_id"], entry["parent_id"]) == ("I1", "P1")
+    assert "parent_id" not in log.record(tool="t", level="read", outcome="ok", parent_id=7)
+    assert "parent_id" not in log.record(tool="t", level="read", outcome="ok", parent_id="")
+    assert len(log.record(tool="t", level="read", outcome="ok", parent_id="x" * 500)["parent_id"]) <= 200
 
 
 def test_path_and_error_are_cleaned_and_shortened() -> None:

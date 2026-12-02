@@ -5,6 +5,30 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-02
+
+Dritte Korrektur nach dem Live-Test von `onedrive_restore`. Kein Release – das erste (1.0.0) folgt nach dem Live-Test.
+
+**Vor dem Benutzen:** Elemente, die vor dieser Version gelöscht wurden, kann `onedrive_restore` nicht mehr
+wiederherstellen (Fehler `original_folder_unknown`) – dafür das OneDrive-Web benutzen.
+
+### Behoben
+- `onedrive_restore` konnte ein Element an einen anderen Ort legen als gemeldet und dabei ein **anderes** Element
+  umbenennen: Microsoft Graph ignoriert beim Wiederherstellen Zielordner und Namen ganz und stellt immer im
+  ursprünglichen Ordner unter dem ursprünglichen Namen wieder her; ist der Name dort vergeben, benennt Graph das
+  vorhandene Element um (im Live-Test `k.txt` → `k(1).txt`). Jetzt prüft das Tool den Namen im ursprünglichen Ordner –
+  gefunden über dessen ID – und stellt nur wieder her, wenn er frei ist; `destination` und `new_name` werden danach als
+  Verschieben bzw. Umbenennen ausgeführt (Ziel vorher geprüft). Antwort und Audit-Log nennen den Ort, den Graph meldet
+  (D45).
+
+### Geändert
+- `onedrive_delete` speichert im Audit-Log zusätzlich die ID des Elternordners (`parent_id`), die `onedrive_restore`
+  dafür braucht.
+- `onedrive_restore` lehnt ab, wenn der ursprüngliche Ordner unbekannt ist (`original_folder_unknown`), fehlt oder
+  selbst im Papierkorb liegt (`original_folder_missing`) oder seit dem Löschen verschoben/umbenannt wurde
+  (`original_folder_moved`) – `destination` hilft dann nicht, weil Graph nur dorthin wiederherstellt.
+- Vorschau: neues Feld `restored_at` (wo OneDrive wiederherstellt); `to` ist das Endziel.
+
 ## [0.6.2] - 2026-12-02
 
 Zweite Korrektur nach dem Live-Test von `onedrive_restore`. Kein Release – das erste (1.0.0) folgt nach dem Live-Test.

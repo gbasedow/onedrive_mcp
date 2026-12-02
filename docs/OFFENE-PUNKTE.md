@@ -79,9 +79,11 @@ Wiederherstellen, (Q6) Fehlercodes.
 **Vorschlag:** Im Live-Test mit Testobjekten klären. Die Integration prüft Konflikt und Zielordner vorher selbst und
 gibt den Zielordner immer ausdrücklich an; Q1/Q2 betreffen nur Wettläufe zwischen Vorschau und Ausführung.
 **Status:** weitgehend geklärt (Live-Tests 0.6.0 und 0.6.1, 2026-12-02):
-- (Q1) Namenskonflikt: Graph benennt das **vorhandene** Element um (`M6-Test` → `M6-Test(1)`), ohne Fehler; `name` im
-  Body wurde ignoriert (Ordner). Korrektur in 0.6.2 (D44). Für Dateien noch zu bestätigen.
-- (Q2) nicht geprüft; die Integration gibt den Zielordner immer an und prüft ihn vorher.
+- (Q1) Namenskonflikt: Graph benennt das **vorhandene** Element um (`M6-Test` → `M6-Test(1)`, `k.txt` → `k(1).txt`),
+  ohne Fehler. Der Body (`name`, `parentReference`) wird ignoriert: immer ursprünglicher Ordner, ursprünglicher Name.
+  Korrekturen in 0.6.2 (D44) und 0.6.3 (D45).
+- (Q2) nicht geprüft (ursprünglicher Ordner selbst im Papierkorb oder verschoben); die Integration lehnt beides ab
+  (D45).
 - (Q3) Graph liefert Elemente im Papierkorb über die ID gar nicht – `404 itemNotFound` ohne und mit
   `includeDeletedItems=true` (IDs `…!s…`, auch direkt nach dem Löschen); damit keine Felder. Korrektur in 0.6.1 (D43).
 - (Q4) Ordner kommen samt Inhalt zurück; ein vorher einzeln gelöschtes Kind bleibt im Papierkorb.
