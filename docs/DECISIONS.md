@@ -442,3 +442,18 @@ Ergänzt D46 um die Details, die beim Bau festgelegt wurden.
 - **Adresse:** Das Tool nennt die externe URL von HA (`get_url` ohne interne Adresse und ohne IP); gibt es keine,
   bricht es mit `no_external_url` ab.
 - **Probe:** `probe.py` (D47) ist entfernt.
+
+## D49 – Direkt-Upload in jeden Ordner, Sensor für den Endpunkt (1.2.0)
+Wunsch des Nutzers vor dem Live-Test (2026-12-04), Abstimmung per Formular.
+- **Keine Basisordner mehr** (ersetzt den Punkt „Basisordner“ aus D46): `destination` darf jeder vorhandene Ordner sein,
+  auch die Wurzel. Schutz bleibt: Tool standardmäßig aus, Vorschau mit dem echten Ordnerpfad und Bestätigungscode je
+  Token, Token einmalig, kurz gültig und an die Ordner-ID gebunden. Die Option `upload_base_folders` entfällt; ein
+  gespeicherter Wert aus 1.1.0 wird nicht mehr gelesen und beim nächsten Speichern der Optionen entfernt (keine
+  Migration nötig, kein Einfluss auf Entry-Daten).
+- **Endpunkt-Zustand sichtbar** (zu D46 „Endpunkt-Modus“): Das Verhalten bleibt – ohne offenes Token antwortet der
+  Endpunkt wie ein unbekannter Pfad. Eine HA-Route lässt sich zur Laufzeit nicht abmelden, deshalb kein „echtes“
+  Abschalten. Neu ist ein Binärsensor `upload_endpoint` (Diagnose, Gerät je Entry vom Typ Dienst): `on` solange ein
+  Token offen ist, Attribute `open_tokens` und `active_until` (UTC, Ende des letzten Tokens). `UploadTokens` meldet
+  Ausstellen, Einlösen und Verwerfen an angemeldete Beobachter; den Ablauf erkennt der Sensor über einen Zeitgeber auf
+  das nächste Token-Ende. Kein eigener Schalter im Dialog: Der Tool-Schalter schaltet den Endpunkt bereits ab.
+- **Version:** 1.2.0 (geändertes Verhalten und neue Entität).

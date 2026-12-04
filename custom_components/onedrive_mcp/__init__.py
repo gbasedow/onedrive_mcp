@@ -10,6 +10,7 @@ und Reauth-Flow; vorübergehend (Netz, 429, 5xx) -> ConfigEntryNotReady mit auto
 
 from __future__ import annotations
 
+from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers import config_validation as cv
@@ -31,6 +32,8 @@ from .storage import async_load_audit, async_remove_audit
 from .upload_http import DirectUploadView
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+# Binärsensor „Upload-Endpunkt aktiv“ (D49).
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -88,13 +91,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) 
             entry.runtime_data.uploads.clear()
 
     entry.async_on_unload(entry.add_update_listener(_options_updated))
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) -> bool:
-    """Audit-Log sofort speichern; der Endpunkt antwortet danach mit 404 (die View prüft den Zustand)."""
+    """Sensor entladen, Audit-Log sofort speichern; der Endpunkt antwortet danach mit 404 (die View prüft den Zustand)."""
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     await entry.runtime_data.audit.async_flush()
-    return True
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) -> None:

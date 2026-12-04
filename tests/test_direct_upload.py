@@ -1,4 +1,4 @@
-"""Direkt-Upload (M8, D46, D48): ``onedrive_request_upload_token`` und der Upload-Endpunkt in Home Assistant.
+"""Direkt-Upload (M8, D46, D48, D49): ``onedrive_request_upload_token`` und der Upload-Endpunkt in Home Assistant.
 
 Der Endpunkt läuft mit echter Sperrschwelle der IP-Sperre (wie ``test_auth_ban``): Fehlversuche mit falschem Token
 zählen nur, solange ein Token offen ist.
@@ -25,10 +25,10 @@ from custom_components.onedrive_mcp.const import (
     CONF_DIRECT_UPLOAD_MAX_MB,
     CONF_ENABLED_TOOLS,
     CONF_TOOLS_WITHOUT_CONFIRMATION,
-    CONF_UPLOAD_BASE_FOLDERS,
     CONF_UPLOAD_TOKEN_TTL_MIN,
     DOMAIN,
     GRAPH_BASE_URL,
+    LEGACY_UPLOAD_BASE_FOLDERS,
     UPLOAD_CHUNK_BYTES,
 )
 from custom_components.onedrive_mcp.mcp.protocol import REQUEST_USER
@@ -49,7 +49,7 @@ FOLDER = {
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + bytes(range(256)) * 40
 PDF = b"%PDF-1.7\n" + b"x" * 100
 UPLOAD_HOST = "https://api.onedrive.com/rup/abc123"
-OPTIONS = {CONF_ENABLED_TOOLS: [TOOL], CONF_UPLOAD_BASE_FOLDERS: ["/Obsidian"]}
+OPTIONS = {CONF_ENABLED_TOOLS: [TOOL]}
 
 type AddEntry = Callable[..., Awaitable[MockConfigEntry]]
 
@@ -145,21 +145,28 @@ async def test_tool_is_off_by_default(hass: HomeAssistant, loaded_entry: MockCon
     assert outcome.body["error"]["message"] == "Unknown tool"
 
 
-async def test_no_base_folders_no_token(hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
-    hass.config_entries.async_update_entry(entry, options={CONF_ENABLED_TOOLS: [TOOL]})
-    text = _err(await _call(entry, {"destination": "/Obsidian"}))
-    assert "No base folders" in text
-    assert _audit(entry)[0]["error"] == "no_base_folders"
-    assert aioclient_mock.call_count == 0
-    assert not entry.runtime_data.uploads.active()
+@pytest.mark.parametrize("legacy", [None, ["/Obsidian"]])
+async def test_any_folder_is_allowed(
+    hass: HomeAssistant, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, legacy: list[str] | None
+) -> None:
+    """Seit 1.2.0 jeder vorhandene Ordner (D49); Basisordner aus 1.1.0 in den Optionen werden nicht mehr beachtet."""
+    if legacy is not None:
+        hass.config_entries.async_update_entry(entry, options={**OPTIONS, LEGACY_UPLOAD_BASE_FOLDERS: legacy})
+    folder = {"id": "ABC123!7", "name": "Belege", "folder": {}, "parentReference": {"path": "/drive/root:/Privat"}}
+    aioclient_mock.get(str(item_url("/Privat/Belege")), json=folder)
+    preview = _ok(await _call(entry, {"destination": "/Privat/Belege"}))
+    assert preview["preview"]["destination"] == "/Privat/Belege"
+    _ok(await _call(entry, {"destination": "/Privat/Belege", "confirm_token": preview["confirm_token"]}))
+    assert entry.runtime_data.uploads.active()
 
 
-@pytest.mark.parametrize("destination", ["/Obsidian2", "/Privat", "/", "/Privat/Obsidian"])
-async def test_destination_outside_base_folders(entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, destination: str) -> None:
-    text = _err(await _call(entry, {"destination": destination}))
-    assert "not inside an allowed base folder" in text
-    assert _audit(entry)[0]["error"] == "outside_base_folders"
-    assert aioclient_mock.call_count == 0
+async def test_root_folder(entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(str(item_url("/")), json={"id": "ABC123!101", "name": "root", "folder": {}, "root": {}})
+    preview = _ok(await _call(entry, {"destination": "/"}))
+    assert preview["preview"]["destination"] == "/"
+    _ok(await _call(entry, {"destination": "/", "confirm_token": preview["confirm_token"]}))
+    pending = entry.runtime_data.uploads.remaining()
+    assert len(pending) == 1
 
 
 @pytest.mark.parametrize("arguments", [{}, {"destination": 3}, {"destination": "/Obsidian/../Privat"}, {"destination": "/x", "path": "/y"}])
@@ -216,14 +223,15 @@ async def test_destination_is_a_file(entry: MockConfigEntry, aioclient_mock: Aio
     assert _audit(entry)[0]["error"] == "not_a_folder"
 
 
-async def test_real_path_outside_base_folders(entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
-    """Liefert Graph den Ordner unter einem Pfad außerhalb der Basisordner, gibt es kein Token."""
+async def test_preview_names_real_path(entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Vorschau und Token nennen den Ordner so, wie Graph ihn liefert (z. B. nach dem Rückfall aus D22)."""
     aioclient_mock.get(
-        str(item_url("/Obsidian/Attachments")), json={**FOLDER, "name": "Geheim", "parentReference": {"path": "/drive/root:/Privat"}}
+        str(item_url("/Obsidian/Attachments")), json={**FOLDER, "name": "Anhänge", "parentReference": {"path": "/drive/root:/Privat"}}
     )
-    text = _err(await _call(entry, {"destination": "/Obsidian/Attachments"}))
-    assert "not inside an allowed base folder" in text
-    assert not entry.runtime_data.uploads.active()
+    preview = _ok(await _call(entry, {"destination": "/Obsidian/Attachments"}))
+    assert preview["preview"]["destination"] == "/Privat/Anhänge"
+    result = _ok(await _call(entry, {"destination": "/Obsidian/Attachments", "confirm_token": preview["confirm_token"]}))
+    assert result["upload"]["destination"] == "/Privat/Anhänge"
 
 
 async def test_folder_without_usable_id(entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:

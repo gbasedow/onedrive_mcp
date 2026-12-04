@@ -5,7 +5,9 @@ zusammen mit Zielordner (Pfad und Element-ID), dem HA-Benutzer, der es angeforde
 Speicher dieses Entries: Ein Neustart oder Neuladen macht alle Tokens ungültig. Ein Token gilt genau einmal; es wird
 verbraucht, bevor der Body gelesen wird (:meth:`UploadTokens.consume`).
 
-Solange kein Token offen ist, gilt der Upload-Endpunkt als aus (:meth:`UploadTokens.active`, D46).
+Solange kein Token offen ist, gilt der Upload-Endpunkt als aus (:meth:`UploadTokens.active`, D46). Wer den Zustand
+anzeigt (Binärsensor, D49), meldet sich mit :meth:`UploadTokens.add_listener` an; benachrichtigt wird beim Ausstellen,
+Einlösen und Verwerfen. Den Ablauf eines Tokens meldet niemand – dafür gibt es :meth:`UploadTokens.remaining`.
 """
 
 from __future__ import annotations
@@ -59,6 +61,21 @@ class UploadTokens:
         """``clock`` ist für Tests austauschbar."""
         self._clock = clock
         self._pending: dict[str, PendingUpload] = {}  # SHA-256 des Tokens -> Upload; älteste zuerst
+        self._listeners: list[Callable[[], None]] = []
+
+    def add_listener(self, listener: Callable[[], None]) -> Callable[[], None]:
+        """``listener`` bei jeder Änderung aufrufen (nicht beim bloßen Ablauf); gibt die Abmeldung zurück."""
+        self._listeners.append(listener)
+
+        def remove() -> None:
+            if listener in self._listeners:
+                self._listeners.remove(listener)
+
+        return remove
+
+    def _notify(self) -> None:
+        for listener in list(self._listeners):
+            listener()
 
     def _prune(self) -> None:
         now = self._clock()
@@ -71,12 +88,19 @@ class UploadTokens:
             del self._pending[next(iter(self._pending))]
         token = secrets.token_urlsafe(32)
         self._pending[_key(token)] = PendingUpload(destination, folder_id, user, self._clock() + ttl_s)
+        self._notify()
         return token
 
     def active(self) -> bool:
         """Ob ein gültiges, unbenutztes Token offen ist (sonst ist der Endpunkt aus)."""
         self._prune()
         return bool(self._pending)
+
+    def remaining(self) -> list[float]:
+        """Restlaufzeit in Sekunden je offenem Token (leer: Endpunkt aus)."""
+        self._prune()
+        now = self._clock()
+        return [upload.expires - now for upload in self._pending.values()]
 
     def peek(self, token: object) -> PendingUpload | None:
         """Upload zu einem gültigen Token, ohne es zu verbrauchen; sonst None."""
@@ -89,11 +113,15 @@ class UploadTokens:
         """Token einlösen (danach ungültig); None, wenn es nicht (mehr) gilt."""
         if self.peek(token) is None:
             return None
-        return self._pending.pop(_key(token), None)
+        upload = self._pending.pop(_key(token), None)
+        self._notify()
+        return upload
 
     def clear(self) -> None:
         """Alle offenen Tokens verwerfen (Tool ausgeschaltet)."""
-        self._pending.clear()
+        if self._pending:
+            self._pending.clear()
+            self._notify()
 
 
 def detect_type(data: bytes) -> str | None:

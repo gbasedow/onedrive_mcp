@@ -11,9 +11,9 @@ from custom_components.onedrive_mcp.client.graph import (
     child_upload_session_url,
     describe_request,
 )
-from custom_components.onedrive_mcp.const import CONF_UPLOAD_BASE_FOLDERS, CONF_UPLOAD_TOKEN_TTL_MIN, MAX_PENDING_UPLOAD_TOKENS
+from custom_components.onedrive_mcp.const import CONF_UPLOAD_TOKEN_TTL_MIN, MAX_PENDING_UPLOAD_TOKENS
 from custom_components.onedrive_mcp.direct_upload import UploadTokens, detect_type, extension_type
-from custom_components.onedrive_mcp.mcp.tools.direct_upload import base_folders, in_base_folders, upload_token_ttl_minutes
+from custom_components.onedrive_mcp.mcp.tools.direct_upload import upload_token_ttl_minutes
 from custom_components.onedrive_mcp.upload_http import UploadError, parse_filename
 
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + b"\x00" * 20
@@ -87,6 +87,35 @@ def test_clear_and_limit_of_pending_tokens() -> None:
     tokens.clear()
     assert not tokens.active()
     assert all(tokens.peek(token) is None for token in issued)
+
+
+def test_listeners_and_remaining() -> None:
+    clock = _Clock()
+    tokens = UploadTokens(clock=clock)
+    calls: list[int] = []
+    remove = tokens.add_listener(lambda: calls.append(1))
+    assert tokens.remaining() == []
+    tokens.clear()  # nichts offen: keine Meldung
+    assert calls == []
+    first = tokens.issue(destination="/A", folder_id="F!1", user=None, ttl_s=60)
+    tokens.issue(destination="/B", folder_id="F!2", user=None, ttl_s=120)
+    assert len(calls) == 2
+    clock.now += 10
+    assert sorted(tokens.remaining()) == [50, 110]
+    assert tokens.consume("falsch") is None  # ungültig: keine Meldung
+    assert len(calls) == 2
+    assert tokens.consume(first) is not None
+    assert len(calls) == 3
+    clock.now += 200  # Ablauf meldet niemand; remaining() ist danach leer
+    assert tokens.remaining() == []
+    assert len(calls) == 3
+    tokens.issue(destination="/C", folder_id="F!3", user=None, ttl_s=60)
+    tokens.clear()
+    assert len(calls) == 5
+    remove()
+    remove()  # doppelt abmelden schadet nicht
+    tokens.issue(destination="/D", folder_id="F!4", user=None, ttl_s=60)
+    assert len(calls) == 5
 
 
 def test_tokens_differ() -> None:
@@ -170,26 +199,7 @@ def test_parse_filename_longest_allowed() -> None:
     assert parse_filename(name) == (name, "jpeg")
 
 
-# --------------------------------------------------------------------------- Basisordner, Gültigkeit
-
-
-def test_in_base_folders_compares_like_onedrive() -> None:
-    bases = ["/Obsidian", "/Belege/2026"]
-    assert in_base_folders("/Obsidian", bases)
-    assert in_base_folders("/obsidian/Attachments", bases)
-    assert in_base_folders("/Belege/2026/Dezember", bases)
-    assert not in_base_folders("/Obsidian2", bases)  # kein Präfix-Trick
-    assert not in_base_folders("/Belege", bases)
-    assert not in_base_folders("/", bases)
-    assert not in_base_folders("/Privat/Obsidian", bases)
-    assert in_base_folders("/Privat", ["/"])  # "/" erlaubt alles
-    assert not in_base_folders("/Obsidian", [])
-
-
-def test_base_folders_from_options() -> None:
-    assert base_folders({}) == []
-    assert base_folders({CONF_UPLOAD_BASE_FOLDERS: "/Obsidian"}) == []
-    assert base_folders({CONF_UPLOAD_BASE_FOLDERS: ["Obsidian/", "/a/../b", 3, "/Belege"]}) == ["/Obsidian", "/Belege"]
+# --------------------------------------------------------------------------- Gültigkeit
 
 
 @pytest.mark.parametrize(

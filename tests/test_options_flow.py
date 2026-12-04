@@ -23,8 +23,8 @@ from custom_components.onedrive_mcp.const import (
     CONF_MAX_TEXT_MB,
     CONF_MAX_UPLOAD_MB,
     CONF_TOOLS_WITHOUT_CONFIRMATION,
-    CONF_UPLOAD_BASE_FOLDERS,
     CONF_UPLOAD_TOKEN_TTL_MIN,
+    LEGACY_UPLOAD_BASE_FOLDERS,
 )
 from custom_components.onedrive_mcp.http import endpoint_path
 from custom_components.onedrive_mcp.mcp.registry import TOOL_NAMES
@@ -51,7 +51,6 @@ def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
         CONF_CONFIRM_TTL_MIN: 10,
         CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_rename"],
         CONF_MAX_DELETE_PER_DAY: 25,
-        CONF_UPLOAD_BASE_FOLDERS: ["/Obsidian/", " /Belege ", "/obsidian", ""],
         CONF_UPLOAD_TOKEN_TTL_MIN: 3,
         CONF_DIRECT_UPLOAD_MAX_MB: 25,
     }
@@ -91,7 +90,6 @@ async def test_shows_connection_info_and_defaults(hass: HomeAssistant, loaded_en
         CONF_CONFIRM_TTL_MIN: 5,
         CONF_TOOLS_WITHOUT_CONFIRMATION: [],  # Bestätigung überall an (D8)
         CONF_MAX_DELETE_PER_DAY: 0,  # ohne Tageslimit (D32)
-        CONF_UPLOAD_BASE_FOLDERS: [],  # keine Basisordner: kein Upload-Token (D46)
         CONF_UPLOAD_TOKEN_TTL_MIN: 2,
         CONF_DIRECT_UPLOAD_MAX_MB: 20,
     }
@@ -116,13 +114,22 @@ async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
         CONF_CONFIRM_TTL_MIN: 10,
         CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_rename"],
         CONF_MAX_DELETE_PER_DAY: 25,
-        # normalisiert, leere Zeilen übergangen, Doppel (wie OneDrive verglichen) entfernt
-        CONF_UPLOAD_BASE_FOLDERS: ["/Obsidian", "/Belege"],
         CONF_UPLOAD_TOKEN_TTL_MIN: 3,
         CONF_DIRECT_UPLOAD_MAX_MB: 25,
     }
     assert loaded_entry.data[CONF_ALLOWED_USER] == mcp_user.id
     assert not loaded_entry.runtime_data.audit.audit.latest(5)  # kein Benutzerwechsel, kein Vermerk
+
+
+async def test_save_drops_base_folders_from_1_1_0(hass: HomeAssistant, loaded_entry: MockConfigEntry, mcp_user: MockUser) -> None:
+    """Die Option „Basisordner“ aus 1.1.0 gibt es nicht mehr (D49); Speichern entfernt sie, Fremdes bleibt."""
+    hass.config_entries.async_update_entry(loaded_entry, options={LEGACY_UPLOAD_BASE_FOLDERS: ["/Obsidian"], "other": 1})
+    result = await _open(hass, loaded_entry)
+    assert LEGACY_UPLOAD_BASE_FOLDERS not in _suggested(result)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], _input(mcp_user.id))
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert LEGACY_UPLOAD_BASE_FOLDERS not in loaded_entry.options
+    assert loaded_entry.options["other"] == 1
 
 
 @pytest.mark.parametrize(
@@ -149,11 +156,6 @@ async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
         ({CONF_UPLOAD_TOKEN_TTL_MIN: 31}, CONF_UPLOAD_TOKEN_TTL_MIN, "out_of_range"),
         ({CONF_DIRECT_UPLOAD_MAX_MB: 0}, CONF_DIRECT_UPLOAD_MAX_MB, "out_of_range"),
         ({CONF_DIRECT_UPLOAD_MAX_MB: 51}, CONF_DIRECT_UPLOAD_MAX_MB, "out_of_range"),
-        ({CONF_UPLOAD_BASE_FOLDERS: ["/Obsidian/../Privat"]}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
-        ({CONF_UPLOAD_BASE_FOLDERS: ["/Ob:sidian"]}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
-        ({CONF_UPLOAD_BASE_FOLDERS: [f"/Ordner{i}" for i in range(21)]}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
-        ({CONF_UPLOAD_BASE_FOLDERS: [3]}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
-        ({CONF_UPLOAD_BASE_FOLDERS: {"a": 1}}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
     ],
 )
 async def test_invalid_input(
