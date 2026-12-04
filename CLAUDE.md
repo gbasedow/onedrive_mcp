@@ -16,8 +16,8 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 ## 2. Herkunft und Stand
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
-`docs/DECISIONS.md` (D1–D47), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **1.1.0b1** (Spike M8, D46–D47) auf Basis von **1.0.0** – M7 umgesetzt und live getestet (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
+`docs/DECISIONS.md` (D1–D48), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
+Architektur siehe `SPEC.md`. Aktueller Stand: **1.1.0** (M8 Direkt-Upload, D46–D48) auf Basis von **1.0.0** – M7 umgesetzt und live getestet (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
 0.4.0 mit D30–D33 und 0.3.1 mit Korrekturen D26a, D27a, D28, D29):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
@@ -39,11 +39,15 @@ Architektur siehe `SPEC.md`. Aktueller Stand: **1.1.0b1** (Spike M8, D46–D47) 
   ignoriert auch den Zielordner – `onedrive_delete` speichert `parent_id`, Restore prüft den Originalordner über die ID
   und verschiebt/benennt erst danach (D45).
 
-Release 1.0.0 ist veröffentlicht. **M8 (Direkt-Upload, Ziel 1.1.0) in Arbeit:** Festlegungen in D46
-(`onedrive_request_upload_token(destination)`, Upload-Endpunkt nur mit Einmal-Token, nur im Arbeitsspeicher,
-Basisordner-Liste standardmäßig leer). Spike 1.1.0b1 mit Probe-Endpunkt `probe.py` (D47); offen ist
-`docs/OFFENE-PUNKTE.md` Punkt 11 (Erreichbarkeit, Größengrenze, Unversehrtheit aus der Arbeitsumgebung).
-Nächster Schritt: Spike-Ergebnis des Nutzers abwarten, dann den Upload-Endpunkt bauen (die Probe entfällt dabei).
+Release 1.0.0 ist veröffentlicht. **M8 (Direkt-Upload, 1.1.0) umgesetzt:** Festlegungen in D46, Spike in D47
+(OFFENE-PUNKTE 11 geklärt: erreichbar, bis 20 MB unversehrt), Umsetzung in D48:
+- `mcp/tools/direct_upload.py` (`onedrive_request_upload_token(destination)`, ORGANIZE, Zwei-Schritt, nur in
+  konfigurierten Basisordnern, Standard keine), `direct_upload.py` (Einmal-Tokens nur als SHA-256 im Speicher,
+  Typprüfung an den Bytes), `upload_http.py` (`DirectUploadView` `/api/onedrive_mcp/<entry_id>/upload` ohne HA-Token,
+  404 ohne offenes Token, IP-Sperre bei falschem Token, Upload über die Ordner-ID mit `conflictBehavior=rename`).
+- Die Probe aus 1.1.0b1 ist entfernt.
+Nächster Schritt: Release 1.1.0 durch den Nutzer, danach Live-Test aus der Arbeitsumgebung
+(`docs/START-PROMPT-SITZUNG-M8-LIVETEST.md`).
 
 ## 3. Arbeitsregeln
 

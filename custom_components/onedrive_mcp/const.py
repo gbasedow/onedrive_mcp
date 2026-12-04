@@ -1,7 +1,7 @@
 """Constants for the OneDrive MCP integration.
 
-Stand M4: OAuth2, erlaubter Benutzer, Graph-Client, MCP-Endpunkt, Lese- und Ordnungs-Tools mit Bestätigungscode,
-Audit-Log, Options-Flow.
+Stand M8: OAuth2, erlaubter Benutzer, Graph-Client, MCP-Endpunkt, Lese-, Ordnungs- und Lösch-Tools mit
+Bestätigungscode, Audit-Log, Options-Flow, Direkt-Upload.
 """
 
 from __future__ import annotations
@@ -90,6 +90,18 @@ DEFAULT_MAX_UPLOAD_MB: Final = 10
 CONF_MAX_DELETE_PER_DAY: Final = "max_delete_per_day"
 DEFAULT_MAX_DELETE_PER_DAY: Final = 0
 MAX_DELETE_PER_DAY_LIMIT: Final = 100_000
+# Direkt-Upload (M8, D46, D48): Basisordner (Liste, Standard leer = kein Token), Gültigkeit des Upload-Tokens,
+# größte Datei. Header der Upload-Anfrage: Token und Dateiname (prozentkodiertes UTF-8).
+CONF_UPLOAD_BASE_FOLDERS: Final = "upload_base_folders"
+CONF_UPLOAD_TOKEN_TTL_MIN: Final = "upload_token_ttl_minutes"  # noqa: S105 - Optionsname, kein Token
+DEFAULT_UPLOAD_TOKEN_TTL_MIN: Final = 2
+CONF_DIRECT_UPLOAD_MAX_MB: Final = "direct_upload_max_mb"
+DEFAULT_DIRECT_UPLOAD_MAX_MB: Final = 20
+MAX_UPLOAD_BASE_FOLDERS: Final = 20
+# Höchstens so viele offene Upload-Tokens je Entry; das älteste fällt weg.
+MAX_PENDING_UPLOAD_TOKENS: Final = 10
+HEADER_UPLOAD_TOKEN: Final = "X-Upload-Token"  # noqa: S105 - Header-Name, kein Token
+HEADER_UPLOAD_FILENAME: Final = "X-Upload-Filename"
 CONF_AUDIT_RETENTION_DAYS: Final = "audit_retention_days"
 
 AUDIT_RETENTION_MIN_DAYS: Final = 1

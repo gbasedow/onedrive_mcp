@@ -81,6 +81,7 @@ class AuditLog:
         raw_count: Any = None,
         item_id: Any = None,
         parent_id: Any = None,
+        size: Any = None,
     ) -> dict[str, Any]:
         """Einen Eintrag speichern. Nur Werte passenden Typs werden übernommen."""
         entry: dict[str, Any] = {
@@ -108,6 +109,8 @@ class AuditLog:
             entry["item_id"] = clean_text(item_id, MAX_ITEM_ID_CHARS)  # gelöschtes Element, z. B. zum Wiederherstellen (D33)
         if isinstance(parent_id, str) and parent_id:
             entry["parent_id"] = clean_text(parent_id, MAX_ITEM_ID_CHARS)  # Elternordner beim Löschen (D45)
+        if isinstance(size, int) and not isinstance(size, bool) and size >= 0:
+            entry["size"] = size  # Größe einer per Direkt-Upload angenommenen Datei in Bytes (M8)
         self._entries.append(entry)
         self._prune()
         self.on_change()

@@ -212,7 +212,7 @@ def _build_upload(context: ToolContext) -> Tool:
                     item = await context.graph.put_content(content_upload_url(path), data, {"@microsoft.graph.conflictBehavior": behavior})
                 else:
                     item = await context.graph.upload_large(
-                        upload_session_url(path), data, replace=overwrite, chunk_size=UPLOAD_CHUNK_BYTES
+                        upload_session_url(path), data, conflict=behavior, chunk_size=UPLOAD_CHUNK_BYTES
                     )
                 return {"uploaded": summary_with_path(item, path), "replaced": existing is not None, "created_folders": missing}
 

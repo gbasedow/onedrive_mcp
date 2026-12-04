@@ -103,5 +103,5 @@ gibt den Zielordner immer ausdrücklich an; Q1/Q2 betreffen nur Wettläufe zwisc
 Integration über Nabu Casa? Gibt es eine Größengrenze (Nabu Casa oder Proxy)? Kommen Binärdaten unversehrt an?
 **Vorschlag:** Spike (D47): erst `curl` gegen den bestehenden MCP-Endpunkt ohne Token (401), dann Probe-Endpunkt aus
 1.1.0b1 mit Testdateien verschiedener Größe (z. B. 100 KB, 2 MB, 10 MB, 20 MB) und SHA-256-Vergleich.
-**Status:** offen. Bekannt: Nabu Casa reicht `/api/onedrive_mcp/<entry_id>/mcp` an claude.ai durch (Betrieb seit 0.1.0);
-die Domain-Freigabe für die Arbeitsumgebung ist eingerichtet.
+**Status:** geklärt (2026-12-04, D47): Stufe 1 ergab 401, Stufe 2 übertrug 100 KB, 2 MB, 10 MB und 20 MB mit
+identischem SHA-256. Die Domain-Freigabe wirkte erst in einem neuen Chat. Größen über 20 MB sind nicht getestet.

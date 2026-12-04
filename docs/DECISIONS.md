@@ -413,3 +413,32 @@ Arbeitsumgebung gegen den bestehenden MCP-Endpunkt ohne Token (erwartet 401); (2
 `/api/onedrive_mcp/<entry_id>/upload_probe`, ohne Anmeldung, nur für einen geladenen Entry dieser Domain (sonst 404).
 `GET` → `ok`; `POST` liest den Body gestreamt bis 25 MiB (Content-Length darüber → 413 ohne Lesen) und antwortet nur mit
 Bytezahl und SHA-256. Nichts wird gespeichert oder hochgeladen. Entfällt mit dem Upload-Endpunkt in 1.1.0.
+
+**Ergebnis (2026-12-04):** Stufe 1 lieferte 401 – die Arbeitsumgebung erreicht den Endpunkt über Nabu Casa. Die
+Domain-Freigabe wirkte erst in einem neuen Chat (im alten Chat meldete der Proxy `CONNECT 403`). Stufe 2: `GET` ok;
+Dateien mit 100 KB, 2 MB, 10 MB und 20 MB kamen mit identischer Bytezahl und identischem SHA-256 an. Keine Grenze bis
+20 MB beobachtet; darüber ist nichts getestet (Option bis 50 MB bleibt, README nennt 20 MB als getestet).
+
+## D48 – Direkt-Upload: Umsetzung (1.1.0)
+Ergänzt D46 um die Details, die beim Bau festgelegt wurden.
+- **Übergabe:** Header `X-Upload-Token` und `X-Upload-Filename` (Dateiname prozentkodiertes UTF-8, nur ein Name ohne
+  `/`, höchstens 255 Zeichen, Regeln wie D15); Body sind die rohen Bytes (kein Base64, kein Multipart). Der Body wird
+  gestreamt gelesen, sodass HAs Grenze von 16 MiB für `request.read()` nicht greift; die Größe wird beim Lesen geprüft.
+- **Reihenfolge:** Token ansehen (`peek`), dann Dateiname und `Content-Length` prüfen, dann Token einlösen (`consume`),
+  dann Body lesen. Ein Fehler im Namen oder eine angekündigte Übergröße kostet das Token nicht; ab dem Lesen des Bodys
+  ist es verbraucht (auch bei Typfehler oder Graph-Fehler).
+- **Ziel:** `destination` muss ein vorhandener Ordner sein (oder die Wurzel). Er wird beim Upload über seine Element-ID
+  angesprochen (`/items/{id}:/{name}:/content` bzw. `:/createUploadSession`, `conflictBehavior=rename`); der echte
+  Pfad aus Graph wird noch einmal gegen die Basisordner geprüft. Der Bestätigungscode ist an die Ordner-ID gebunden
+  (D31): wurde der Ordner zwischen Vorschau und Bestätigung ersetzt, gilt der Code nicht.
+- **Antworten:** 201 mit `path`, `name`, `requested_name`, `renamed`, `size`, `id`, `modified`; Fehler als JSON mit
+  `code` (400 `filename_missing`/`invalid_filename`/`empty`, 413 `too_large`, 415 `type_not_allowed`/`type_mismatch`,
+  502 Graph-Fehler, 504 Zeitüberschreitung). Ohne offenes Token oder bei falschem Token immer `404: Not Found`.
+- **Audit-Log:** Werkzeug `upload_endpoint`; Erfolg mit `size` und ggf. `renamed_by_onedrive`, Fehler mit Code,
+  falsches Token als `rejected`/`invalid_upload_token`. Das Token selbst steht nie im Log; gespeichert wird nur sein
+  SHA-256.
+- **Grenzen:** höchstens 10 offene Tokens (das älteste fällt weg). Wird das Tool in den Optionen ausgeschaltet, leert
+  ein Update-Listener alle offenen Tokens sofort; der Endpunkt prüft den Schalter zusätzlich bei jeder Anfrage.
+- **Adresse:** Das Tool nennt die externe URL von HA (`get_url` ohne interne Adresse und ohne IP); gibt es keine,
+  bricht es mit `no_external_url` ab.
+- **Probe:** `probe.py` (D47) ist entfernt.

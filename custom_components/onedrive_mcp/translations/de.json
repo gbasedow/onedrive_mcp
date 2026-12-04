@@ -56,7 +56,8 @@
       "invalid_user": "Bitte einen aktiven Home-Assistant-Benutzer auswählen.",
       "invalid_tools": "Unbekanntes Tool ausgewählt.",
       "out_of_range": "Wert außerhalb des erlaubten Bereichs.",
-      "invalid_value": "Ungültiger Wert."
+      "invalid_value": "Ungültiger Wert.",
+      "invalid_folders": "Ungültiger Ordnerpfad (z. B. \"..\" oder ein in OneDrive verbotenes Zeichen) oder mehr als 20 Ordner."
     },
     "step": {
       "init": {
@@ -70,7 +71,10 @@
           "create_missing_folders": "Fehlende Zwischenordner anlegen",
           "confirm_ttl_minutes": "Bestätigungscode gültig für",
           "tools_without_confirmation": "Tools ohne Bestätigungscode",
-          "max_delete_per_day": "Tageslimit fürs Löschen (Elemente)"
+          "max_delete_per_day": "Tageslimit fürs Löschen (Elemente)",
+          "upload_base_folders": "Direkt-Upload: erlaubte Basisordner",
+          "upload_token_ttl_minutes": "Direkt-Upload: Token gültig für",
+          "direct_upload_max_mb": "Direkt-Upload: maximale Dateigröße"
         },
         "data_description": {
           "allowed_user": "Nur die Zugriffstokens dieses Benutzers dürfen den Endpunkt nutzen. Ein Wechsel wirkt sofort und wird im Audit-Log vermerkt.",
@@ -82,7 +86,10 @@
           "create_missing_folders": "Beim Anlegen eines Ordners oder Hochladen einer Datei fehlende übergeordnete Ordner anlegen. Die Vorschau listet jeden neuen Ordner auf.",
           "confirm_ttl_minutes": "Minuten von der Vorschau bis zum Ablauf des Codes (1 bis 30). Codes verfallen außerdem bei einem Neustart von Home Assistant.",
           "tools_without_confirmation": "Diese Tools führen schon beim ersten Aufruf aus, ohne Vorschau und Bestätigungscode. Risiko: Eine einzige fehlgeleitete Anweisung verändert dein OneDrive sofort.",
-          "max_delete_per_day": "Höchstens so viele Elemente legt onedrive_delete je Kalendertag in den Papierkorb; ein Ordner zählt mit seinem gesamten Inhalt. 0 = ohne Limit (Standard). Risiko ohne Limit: Ein fehlgeleitetes Modell kann über viele Aufrufe (je mit Vorschau und Code) große Teile des OneDrive in den Papierkorb legen – umkehrbar, solange der Papierkorb sie behält."
+          "max_delete_per_day": "Höchstens so viele Elemente legt onedrive_delete je Kalendertag in den Papierkorb; ein Ordner zählt mit seinem gesamten Inhalt. 0 = ohne Limit (Standard). Risiko ohne Limit: Ein fehlgeleitetes Modell kann über viele Aufrufe (je mit Vorschau und Code) große Teile des OneDrive in den Papierkorb legen – umkehrbar, solange der Papierkorb sie behält.",
+          "upload_base_folders": "Nur in diese Ordner und ihre Unterordner darf onedrive_request_upload_token Uploads erlauben, z. B. /Obsidian. Ohne Eintrag gibt es keine Upload-Tokens (Standard). \"/\" erlaubt das ganze OneDrive.",
+          "upload_token_ttl_minutes": "Minuten, in denen ein Upload-Token benutzt werden kann (1 bis 30, Standard 2). Jedes Token gilt einmal und verfällt bei einem Neustart oder wenn das Tool ausgeschaltet wird.",
+          "direct_upload_max_mb": "Größte Datei (Bilder und PDFs), die der Upload-Endpunkt annimmt (1 bis 50 MB, Standard 20)."
         },
         "description": "**Verbindungs-URL:** `{url}`\n\n**claude.ai:** Benutzerdefinierten Connector mit dieser URL anlegen und als erlaubter Home-Assistant-Benutzer anmelden.\n\n**Claude Code:** Als erlaubter Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), dann ausführen:\n\n`{claude_code}`\n\nAlle Einstellungen wirken sofort.",
         "title": "MCP-Zugriff und Tools"
