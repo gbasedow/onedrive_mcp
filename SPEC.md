@@ -110,6 +110,7 @@ Graph-Client über `aioresponses` oder ähnliches gemockt. CI-Workflow siehe
 | M5 | DELETE-Tool (in vorhandene Schalter und Bestätigungs-Ausnahmen eingereiht), nur Papierkorb, Tageslimit (D30–D33) | erledigt (0.4.0) |
 | M6 | Veröffentlichung vorbereitet (Marketplace/HACS, `hacs.json`, Kategorie, CI-Abgleich, nächtliche Prüfung), README, Zwei-Schritt-Modul, Audit-Ergänzungen (D34–D37) | erledigt (0.5.0) |
 | M7 | `onedrive_restore` (Wiederherstellen aus dem Papierkorb über die `item_id` aus dem Audit-Log, D38–D41), Icon (D42) | erledigt (0.6.0, Korrekturen 0.6.1–0.6.3 nach den Live-Tests, D43–D45); live getestet, 1.0.0 als erstes Release (D35, D42) |
+| M8 | Direkt-Upload aus der Arbeitsumgebung: `onedrive_request_upload_token`, Upload-Endpunkt mit Einmal-Token (D46); Spike Probe-Endpunkt (D47) | in Arbeit (Spike 1.1.0b1) |
 
 ## 8. Risiken
 
