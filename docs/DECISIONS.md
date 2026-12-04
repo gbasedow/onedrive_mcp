@@ -377,3 +377,39 @@ um. Graph ignoriert den Body also ganz (vgl. D44: `name`). Folge (Wahl des Nutze
 - Code gebunden an Element-ID, eTag, ursprünglichen Ordner, Zielordner, Pfad nach dem Wiederherstellen und Zeit des
   Löscheintrags. Vorschau: `restored_at` (dort stellt OneDrive wieder her) und `to` (Endziel).
 - Nicht vermeidbar: Wird der Name zwischen Prüfung und Wiederherstellen belegt, benennt Graph das andere Element um.
+
+## D46 – Direkt-Upload: Festlegungen (M8, 1.1.0)
+Abstimmung zum Konzept `docs/KONZEPT-DIREKT-UPLOAD.md` (2026-12-04). Anlass: In der Arbeitsumgebung von claude.ai
+werden Base64-Inhalte ab grob 30–150 KB unbemerkt abgeschnitten, `onedrive_upload` (D23) taugt dort nicht für Fotos.
+Abgleich mit dem Repo: Der MCP-Server läuft nicht separat, sondern in HA (D1); der Upload-Endpunkt wird ein weiterer
+`HomeAssistantView` dieser Integration und lädt über den eigenen `GraphClient` hoch (nicht über die Core-`onedrive`, D7).
+Die Arbeitsumgebung hat kein HA-Token: Der Endpunkt ist allein durch das Einmal-Token geschützt (anders als D3).
+- **Tool** `onedrive_request_upload_token(destination)`: nur der Zielordner; der Dateiname kommt mit der Upload-Anfrage
+  (Wahl des Nutzers, statt vollem Pfad im Token). Stufe ORGANIZE, standardmäßig aus, mit Bestätigungscode (§3, D8; die
+  Vorschau kann nur Ziel und Grenzen zeigen, die Datei kommt erst danach), Ausnahme je Tool wie bisher.
+- **Konflikt am Ziel:** automatisch umbenennen (Graph `conflictBehavior=rename`), nie überschreiben; die Antwort nennt
+  den tatsächlichen Pfad. Bewusste Abweichung von D24 für diesen Weg.
+- **Token:** Zufallswert mit 256 Bit, nur im Speicher, einmalig, gebunden an Entry und Zielordner; Standard 2 Minuten,
+  Option 1–30 (Wahl des Nutzers). Verfällt bei Neustart/Neuladen und sobald das Tool ausgeschaltet wird. Übergabe im
+  Header, nie in der URL (wie `auth.py`).
+- **Typen und Größe:** JPEG, PNG, WebP, GIF, HEIC, PDF – an den Bytes geprüft, die Dateiendung muss zum Typ passen;
+  Standard 20 MB, Option 1–50 MB.
+- **Basisordner:** Liste im Konfigurationsdialog, **Standard leer** (Wahl des Nutzers): Ohne Eintrag gibt das Tool kein
+  Token aus. `destination` muss ein Basisordner oder darunter liegen (Pfadregeln wie D15, Vergleich wie D26a).
+- **Zwischenspeicher:** nur Arbeitsspeicher; nichts wird auf die HA-Platte geschrieben (also auch nichts in Backups).
+- **Endpunkt-Modus** (Wahl des Nutzers): Der Endpunkt nimmt nur an, solange ein ausgestelltes Token weder abgelaufen
+  noch benutzt ist; sonst antwortet er wie ein unbekannter Pfad (404). Kein eigener Schalter: Mit dem Tool aus gibt es
+  kein gültiges Token, der Endpunkt ist damit aus.
+- **IP-Sperre** (Wahl des Nutzers): Solange der Endpunkt aktiv ist, zählen Anfragen mit fehlendem oder falschem Token
+  für HAs IP-Sperre (`process_wrong_login`, wie am MCP-Endpunkt); die Antwort bleibt 404 ohne Details. **Risiko:** Die
+  Arbeitsumgebung nutzt geteilte Ausgangs-IPs; Fehlversuche Dritter in diesem Zeitfenster könnten genau diese IP sperren.
+- **Audit-Log:** Der Endpunkt schreibt einen eigenen Eintrag je Upload (ohne Inhalt und ohne Token).
+- **Version:** 1.1.0; der Spike (D47) als 1.1.0b1.
+
+## D47 – Spike: Probe-Endpunkt (1.1.0b1)
+Vor dem Bau wird geklärt, ob die Arbeitsumgebung den Endpunkt über Nabu Casa erreicht, bis zu welcher Größe und ob die
+Bytes unversehrt ankommen (OFFENE-PUNKTE 11). Zweistufig (Wahl des Nutzers): (1) ohne Installation ein `curl` aus der
+Arbeitsumgebung gegen den bestehenden MCP-Endpunkt ohne Token (erwartet 401); (2) `probe.py`:
+`/api/onedrive_mcp/<entry_id>/upload_probe`, ohne Anmeldung, nur für einen geladenen Entry dieser Domain (sonst 404).
+`GET` → `ok`; `POST` liest den Body gestreamt bis 25 MiB (Content-Length darüber → 413 ohne Lesen) und antwortet nur mit
+Bytezahl und SHA-256. Nichts wird gespeichert oder hochgeladen. Entfällt mit dem Upload-Endpunkt in 1.1.0.

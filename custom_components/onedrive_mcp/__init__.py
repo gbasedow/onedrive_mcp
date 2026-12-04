@@ -23,6 +23,7 @@ from .const import CONF_ALLOWED_USER, DOMAIN
 from .http import McpView
 from .mcp.protocol import McpServer
 from .mcp.registry import ToolContext, build_tools, enabled_tools
+from .probe import UploadProbeView
 from .runtime import OneDriveMcpConfigEntry, RuntimeData
 from .storage import async_load_audit, async_remove_audit
 
@@ -32,6 +33,8 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Endpunkt einmal registrieren; er bedient alle Entries dieser Domain."""
     hass.http.register_view(McpView())
+    # Spike M8 (1.1.0b1): Probe für den Direkt-Upload; entfällt mit dem eigentlichen Upload-Endpunkt.
+    hass.http.register_view(UploadProbeView())
     return True
 
 

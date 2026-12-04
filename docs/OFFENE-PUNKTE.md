@@ -97,3 +97,11 @@ gibt den Zielordner immer ausdrücklich an; Q1/Q2 betreffen nur Wettläufe zwisc
 **Vorschlag:** Nach 0.6.0 in einem eigenen kleinen PR ohne `ignore` probieren; bei roter CI zurück.
 **Status:** geklärt (PR #15, 2026-12-02): Die HACS-Action prüft die Brands mit dem lokalen Icon erfolgreich
 („<Validation brands> completed“, alle 10 Prüfungen bestanden). `ignore: brands` ist aus `validate.yml` entfernt (D42).
+
+## 11. Direkt-Upload aus der Arbeitsumgebung über Nabu Casa (M8)
+**Frage:** Erreicht die Arbeitsumgebung von claude.ai (eigener Proxy mit Domain-Freigabe) einen eigenen Pfad dieser
+Integration über Nabu Casa? Gibt es eine Größengrenze (Nabu Casa oder Proxy)? Kommen Binärdaten unversehrt an?
+**Vorschlag:** Spike (D47): erst `curl` gegen den bestehenden MCP-Endpunkt ohne Token (401), dann Probe-Endpunkt aus
+1.1.0b1 mit Testdateien verschiedener Größe (z. B. 100 KB, 2 MB, 10 MB, 20 MB) und SHA-256-Vergleich.
+**Status:** offen. Bekannt: Nabu Casa reicht `/api/onedrive_mcp/<entry_id>/mcp` an claude.ai durch (Betrieb seit 0.1.0);
+die Domain-Freigabe für die Arbeitsumgebung ist eingerichtet.

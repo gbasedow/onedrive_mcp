@@ -5,6 +5,21 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.1.0b1] - 2026-12-04
+
+Vorabversion für M8 (Direkt-Upload): nur ein Test-Endpunkt (Spike), noch kein neuer Upload-Weg. Kein Release nötig –
+nur installieren, wenn der Spike aus der Arbeitsumgebung von claude.ai getestet werden soll.
+
+### Neu
+- Probe-Endpunkt `/api/onedrive_mcp/<entry_id>/upload_probe` (D47): `GET` antwortet `ok`, `POST` liest den Body
+  (höchstens 25 MiB) und antwortet nur mit Bytezahl und SHA-256. Es wird nichts gespeichert und nichts zu OneDrive
+  hochgeladen. Ohne Anmeldung erreichbar, aber nur für einen geladenen Eintrag (sonst 404). Klärt, ob Nabu Casa und die
+  Arbeitsumgebung Dateien an einen eigenen Pfad der Integration durchreichen, bis zu welcher Größe und ob sie unversehrt
+  ankommen (OFFENE-PUNKTE 11). Entfällt mit dem eigentlichen Upload-Endpunkt in 1.1.0.
+
+### Dokumentation
+- Entscheidungen zum Direkt-Upload aus der Abstimmung (D46); Konzept in `docs/KONZEPT-DIREKT-UPLOAD.md`.
+
 ## [1.0.0] - 2026-12-02
 
 Erstes Release. Home-Assistant-Integration mit eigenem MCP-Server, über die Claude dein persönliches Microsoft
