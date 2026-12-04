@@ -1,4 +1,4 @@
-"""OneDrive MCP: MCP-Server für ein persönliches Microsoft OneDrive, betrieben in Home Assistant (Stand M4).
+"""OneDrive MCP: MCP-Server für ein persönliches Microsoft OneDrive, betrieben in Home Assistant (Stand M8).
 
 Ein Config-Entry je OneDrive mit eigenem Endpunkt ``/api/onedrive_mcp/<entry_id>/mcp``. Home Assistant prüft das
 Access-Token; die View lässt nur den für den Entry gewählten Benutzer zu (D3, D13). Graph-Zugriffe laufen über die
@@ -19,13 +19,16 @@ from homeassistant.loader import async_get_integration
 
 from .client.graph import GraphClient
 from .confirm import ConfirmTokens, confirm_ttl_minutes
+from .connect_info import external_upload_url
 from .const import CONF_ALLOWED_USER, DOMAIN
+from .direct_upload import UploadTokens
 from .http import McpView
 from .mcp.protocol import McpServer
-from .mcp.registry import ToolContext, build_tools, enabled_tools
-from .probe import UploadProbeView
+from .mcp.registry import ToolContext, build_tools, enabled_tool_names, enabled_tools
+from .mcp.tools.direct_upload import NAME as REQUEST_UPLOAD_TOKEN
 from .runtime import OneDriveMcpConfigEntry, RuntimeData
 from .storage import async_load_audit, async_remove_audit
+from .upload_http import DirectUploadView
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -33,8 +36,8 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Endpunkt einmal registrieren; er bedient alle Entries dieser Domain."""
     hass.http.register_view(McpView())
-    # Spike M8 (1.1.0b1): Probe für den Direkt-Upload; entfällt mit dem eigentlichen Upload-Endpunkt.
-    hass.http.register_view(UploadProbeView())
+    # Direkt-Upload (M8, D46): nur mit Einmal-Token aus onedrive_request_upload_token.
+    hass.http.register_view(DirectUploadView())
     return True
 
 
@@ -56,6 +59,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) 
 
     graph = GraphClient(session, on_auth_failed=_auth_failed)
     audit = await async_load_audit(hass, entry.entry_id, lambda: entry.options)
+    uploads = UploadTokens()
     tools = build_tools(
         ToolContext(
             graph=graph,
@@ -65,6 +69,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) 
             executor=hass.async_add_executor_job,
             # Gültigkeit je ausgestelltem Code aus den Optionen (D27); Schlüssel nur im Speicher dieses Entries.
             tokens=ConfirmTokens(ttl=lambda: confirm_ttl_minutes(entry.options) * 60),
+            uploads=uploads,
+            upload_url=lambda: external_upload_url(hass, entry.entry_id),
         )
     )
     integration = await async_get_integration(hass, DOMAIN)
@@ -74,7 +80,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) 
         # Je Nachricht gelesen: Tool-Schalter im Options-Flow wirken ohne Neuladen.
         tools=lambda: enabled_tools(tools, entry.options),
     )
-    entry.runtime_data = RuntimeData(session=session, graph=graph, server=server, audit=audit)
+    entry.runtime_data = RuntimeData(session=session, graph=graph, server=server, audit=audit, uploads=uploads)
+
+    async def _options_updated(hass: HomeAssistant, entry: OneDriveMcpConfigEntry) -> None:
+        # Tool ausgeschaltet: offene Upload-Tokens verfallen sofort (D46), nicht erst beim nächsten Upload-Versuch.
+        if REQUEST_UPLOAD_TOKEN not in enabled_tool_names(entry.options):
+            entry.runtime_data.uploads.clear()
+
+    entry.async_on_unload(entry.add_update_listener(_options_updated))
     return True
 
 

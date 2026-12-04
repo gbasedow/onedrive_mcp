@@ -15,6 +15,7 @@ from custom_components.onedrive_mcp.const import (
     CONF_AUDIT_RETENTION_DAYS,
     CONF_CONFIRM_TTL_MIN,
     CONF_CREATE_MISSING_FOLDERS,
+    CONF_DIRECT_UPLOAD_MAX_MB,
     CONF_ENABLED_TOOLS,
     CONF_KNOWN_TOOLS,
     CONF_MAX_DELETE_PER_DAY,
@@ -22,6 +23,8 @@ from custom_components.onedrive_mcp.const import (
     CONF_MAX_TEXT_MB,
     CONF_MAX_UPLOAD_MB,
     CONF_TOOLS_WITHOUT_CONFIRMATION,
+    CONF_UPLOAD_BASE_FOLDERS,
+    CONF_UPLOAD_TOKEN_TTL_MIN,
 )
 from custom_components.onedrive_mcp.http import endpoint_path
 from custom_components.onedrive_mcp.mcp.registry import TOOL_NAMES
@@ -32,7 +35,8 @@ READ_TOOLS = ["onedrive_list", "onedrive_search", "onedrive_download", "onedrive
 ORGANIZE_TOOLS = ["onedrive_create_folder", "onedrive_upload", "onedrive_move", "onedrive_rename"]
 DELETE_TOOLS = ["onedrive_delete"]
 RESTORE_TOOLS = ["onedrive_restore"]  # ORGANIZE, im Katalog nach onedrive_delete (M7)
-ALL_TOOLS = READ_TOOLS + ORGANIZE_TOOLS + DELETE_TOOLS + RESTORE_TOOLS
+DIRECT_UPLOAD_TOOLS = ["onedrive_request_upload_token"]  # ORGANIZE, zuletzt im Katalog (M8)
+ALL_TOOLS = READ_TOOLS + ORGANIZE_TOOLS + DELETE_TOOLS + RESTORE_TOOLS + DIRECT_UPLOAD_TOOLS
 
 
 def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
@@ -47,6 +51,9 @@ def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
         CONF_CONFIRM_TTL_MIN: 10,
         CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_rename"],
         CONF_MAX_DELETE_PER_DAY: 25,
+        CONF_UPLOAD_BASE_FOLDERS: ["/Obsidian/", " /Belege ", "/obsidian", ""],
+        CONF_UPLOAD_TOKEN_TTL_MIN: 3,
+        CONF_DIRECT_UPLOAD_MAX_MB: 25,
     }
     values.update(overrides)
     return values
@@ -84,6 +91,9 @@ async def test_shows_connection_info_and_defaults(hass: HomeAssistant, loaded_en
         CONF_CONFIRM_TTL_MIN: 5,
         CONF_TOOLS_WITHOUT_CONFIRMATION: [],  # Bestätigung überall an (D8)
         CONF_MAX_DELETE_PER_DAY: 0,  # ohne Tageslimit (D32)
+        CONF_UPLOAD_BASE_FOLDERS: [],  # keine Basisordner: kein Upload-Token (D46)
+        CONF_UPLOAD_TOKEN_TTL_MIN: 2,
+        CONF_DIRECT_UPLOAD_MAX_MB: 20,
     }
 
 
@@ -106,6 +116,10 @@ async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
         CONF_CONFIRM_TTL_MIN: 10,
         CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_rename"],
         CONF_MAX_DELETE_PER_DAY: 25,
+        # normalisiert, leere Zeilen übergangen, Doppel (wie OneDrive verglichen) entfernt
+        CONF_UPLOAD_BASE_FOLDERS: ["/Obsidian", "/Belege"],
+        CONF_UPLOAD_TOKEN_TTL_MIN: 3,
+        CONF_DIRECT_UPLOAD_MAX_MB: 25,
     }
     assert loaded_entry.data[CONF_ALLOWED_USER] == mcp_user.id
     assert not loaded_entry.runtime_data.audit.audit.latest(5)  # kein Benutzerwechsel, kein Vermerk
@@ -131,6 +145,15 @@ async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
         ({CONF_MAX_DELETE_PER_DAY: -1}, CONF_MAX_DELETE_PER_DAY, "out_of_range"),
         ({CONF_MAX_DELETE_PER_DAY: 100_001}, CONF_MAX_DELETE_PER_DAY, "out_of_range"),
         ({CONF_MAX_DELETE_PER_DAY: 2.5}, CONF_MAX_DELETE_PER_DAY, "out_of_range"),
+        ({CONF_UPLOAD_TOKEN_TTL_MIN: 0}, CONF_UPLOAD_TOKEN_TTL_MIN, "out_of_range"),
+        ({CONF_UPLOAD_TOKEN_TTL_MIN: 31}, CONF_UPLOAD_TOKEN_TTL_MIN, "out_of_range"),
+        ({CONF_DIRECT_UPLOAD_MAX_MB: 0}, CONF_DIRECT_UPLOAD_MAX_MB, "out_of_range"),
+        ({CONF_DIRECT_UPLOAD_MAX_MB: 51}, CONF_DIRECT_UPLOAD_MAX_MB, "out_of_range"),
+        ({CONF_UPLOAD_BASE_FOLDERS: ["/Obsidian/../Privat"]}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
+        ({CONF_UPLOAD_BASE_FOLDERS: ["/Ob:sidian"]}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
+        ({CONF_UPLOAD_BASE_FOLDERS: [f"/Ordner{i}" for i in range(21)]}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
+        ({CONF_UPLOAD_BASE_FOLDERS: [3]}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
+        ({CONF_UPLOAD_BASE_FOLDERS: {"a": 1}}, CONF_UPLOAD_BASE_FOLDERS, "invalid_folders"),
     ],
 )
 async def test_invalid_input(
@@ -221,7 +244,7 @@ async def test_organize_tools_can_be_switched_on(
     resp = await client.post(endpoint_path(entry.entry_id), json=rpc("tools/list"), headers=bearer(token))
     tools = {tool["name"]: tool for tool in (await resp.json())["result"]["tools"]}
     assert list(tools) == ALL_TOOLS
-    for name in ORGANIZE_TOOLS + RESTORE_TOOLS:
+    for name in ORGANIZE_TOOLS + RESTORE_TOOLS + DIRECT_UPLOAD_TOOLS:
         assert tools[name]["annotations"]["readOnlyHint"] is False
         assert tools[name]["annotations"]["destructiveHint"] is False
         assert "confirm_token" in tools[name]["inputSchema"]["properties"]

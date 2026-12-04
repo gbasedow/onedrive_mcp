@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from ..audit import AuditLog
 from ..confirm import ConfirmTokens
 from ..const import CONF_ENABLED_TOOLS, CONF_TOOLS_WITHOUT_CONFIRMATION, Permission
+from ..direct_upload import UploadTokens
 from ..limits import DeleteCounter
 from .protocol import REQUEST_USER, Tool, ToolResult
 
@@ -46,6 +47,10 @@ class ToolContext:
     tokens: ConfirmTokens = field(default_factory=ConfirmTokens)
     # Zähler des Tageslimits für onedrive_delete (D32); in HA mit dem Audit-Log gespeichert.
     deletes: DeleteCounter = field(default_factory=DeleteCounter)
+    # Offene Upload-Tokens für den Direkt-Upload (M8, D46); nur im Speicher, geteilt mit dem Upload-Endpunkt.
+    uploads: UploadTokens = field(default_factory=UploadTokens)
+    # Externe Adresse des Upload-Endpunkts dieses Entries; None, wenn HA keine kennt.
+    upload_url: Callable[[], str | None] = field(default=lambda: None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,9 +73,18 @@ def skips_confirmation(options: Mapping[str, Any], name: str) -> bool:
 
 def _specs() -> tuple[ToolSpec, ...]:
     # Hier importiert: die Tool-Module importieren ToolContext/ToolSpec aus diesem Modul.
-    from .tools import audit_log, delete, download, list_folder, organize, restore, search  # noqa: PLC0415
+    from .tools import audit_log, delete, direct_upload, download, list_folder, organize, restore, search  # noqa: PLC0415
 
-    return (list_folder.SPEC, search.SPEC, download.SPEC, audit_log.SPEC, *organize.SPECS, delete.SPEC, restore.SPEC)
+    return (
+        list_folder.SPEC,
+        search.SPEC,
+        download.SPEC,
+        audit_log.SPEC,
+        *organize.SPECS,
+        delete.SPEC,
+        restore.SPEC,
+        direct_upload.SPEC,
+    )
 
 
 TOOL_SPECS: tuple[ToolSpec, ...] = _specs()

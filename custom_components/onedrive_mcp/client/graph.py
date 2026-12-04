@@ -51,6 +51,8 @@ _LOGGER = logging.getLogger(__name__)
 MAX_PATH_CHARS: Final = 400
 # In OneDrive-Namen nicht erlaubte Zeichen; ':' würde außerdem die Graph-Pfadadressierung (root:/…:) brechen.
 FORBIDDEN_PATH_CHARS: Final = frozenset('"*:<>?\\|')
+# Konfliktverhalten beim Hochladen (Graph ``@microsoft.graph.conflictBehavior``).
+CONFLICT_BEHAVIORS: Final = frozenset({"fail", "replace", "rename"})
 _RETRYABLE: Final = frozenset({HTTPStatus.TOO_MANY_REQUESTS, HTTPStatus.SERVICE_UNAVAILABLE})
 _REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
 # Feste Meldungen je HTTP-Status (Code fürs Audit-Log, Text für Claude); Texte aus Graph werden nie weitergegeben.
@@ -170,6 +172,22 @@ def item_restore_url(item_id: str) -> URL | None:
     return _url(f"/me/drive/items/{quote(item_id, safe='!')}/restore")
 
 
+def child_content_url(parent_id: str, name: str) -> URL | None:
+    """Einfacher Upload einer Datei ``name`` in den Ordner mit der ID ``parent_id`` (M8, D48); None bei unbrauchbarer ID.
+
+    ``name`` muss ein einzelner, geprüfter Name sein (kein ``/``)."""
+    if not _ITEM_ID_RE.fullmatch(parent_id) or not name or "/" in name:
+        return None
+    return _url(f"/me/drive/items/{quote(parent_id, safe='!')}:/{quote(name, safe='')}:/content")
+
+
+def child_upload_session_url(parent_id: str, name: str) -> URL | None:
+    """Upload-Session für ``name`` im Ordner mit der ID ``parent_id`` (M8, D48); None bei unbrauchbarer ID."""
+    if not _ITEM_ID_RE.fullmatch(parent_id) or not name or "/" in name:
+        return None
+    return _url(f"/me/drive/items/{quote(parent_id, safe='!')}:/{quote(name, safe='')}:/createUploadSession")
+
+
 def item_content_url(item_id: str) -> URL | None:
     """URL des Inhalts über die Element-ID (D18a); None, wenn die ID nicht dem erwarteten Format entspricht."""
     if not _ITEM_ID_RE.fullmatch(item_id):
@@ -184,7 +202,9 @@ def describe_request(url: URL) -> str:
     """
     path = url.raw_path.removeprefix(URL(GRAPH_BASE_URL).raw_path)
     path = re.sub(r"root:/[^:]*(:|$)", lambda m: "root:<path>" + m.group(1), path)
-    path = re.sub(r"/items/[^/]+", "/items/<id>", path)
+    # Datei in einem Ordner über dessen ID (M8): ``/items/<id>:/<name>:/content``
+    path = re.sub(r"/items/[^/:]+:/[^:]*(:|$)", lambda m: "/items/<id>:<path>" + m.group(1), path)
+    path = re.sub(r"/items/[^/:]+", "/items/<id>", path)
     return re.sub(r"search\(q=[^)]*\)", "search(<query>)", path)
 
 
@@ -280,16 +300,16 @@ class GraphClient:
             raise GraphError("invalid_response", "Microsoft Graph returned an unexpected response", status=answer.status)
         return answer.body
 
-    async def upload_large(self, session_url: URL, data: bytes, *, replace: bool, chunk_size: int) -> dict[str, Any]:
+    async def upload_large(self, session_url: URL, data: bytes, *, conflict: str, chunk_size: int) -> dict[str, Any]:
         """Upload über eine Upload-Session (über 4 MB, D23); Antwort: das DriveItem.
 
         Die Session-URL von Graph ist vorab signiert: Die Teilstücke gehen ohne Authorization-Header dorthin (wie von
         Microsoft vorgeschrieben), nur über HTTPS und nicht an IP-Adressen. Scheitert ein Teilstück, wird die Session
-        verworfen.
+        verworfen. ``conflict``: ``fail``, ``replace`` (D24) oder ``rename`` (Direkt-Upload, D46).
         """
-        created = await self.send_json(
-            "POST", session_url, {"item": {"@microsoft.graph.conflictBehavior": "replace" if replace else "fail"}}
-        )
+        if conflict not in CONFLICT_BEHAVIORS:
+            raise ValueError(f"unknown conflict behavior {conflict!r}")
+        created = await self.send_json("POST", session_url, {"item": {"@microsoft.graph.conflictBehavior": conflict}})
         upload_url = created.get("uploadUrl")
         try:
             target = URL(upload_url) if isinstance(upload_url, str) else None

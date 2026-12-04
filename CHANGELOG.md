@@ -5,6 +5,36 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-04
+
+Direkt-Upload (M8): Fotos, Scans und PDFs gehen aus Claudes Arbeitsumgebung direkt nach OneDrive, ohne als Text durch
+den Chat zu laufen.
+
+**Vor dem Benutzen:** Das neue Tool ist standardmäßig aus und gibt erst ein Token aus, wenn im Konfigurationsdialog
+mindestens ein Basisordner eingetragen ist. Home Assistant muss von außen erreichbar sein (externe URL oder Nabu Casa),
+und die Arbeitsumgebung von claude.ai muss die Domain aufrufen dürfen. Den Connector in Claude nach dem Einschalten neu
+verbinden.
+
+### Neu
+- Tool `onedrive_request_upload_token(destination)` (ORGANIZE, D46, D48): Vorschau und Bestätigungscode, dann Upload-
+  Adresse, Einmal-Token und `curl`-Beispiel. Nur für vorhandene Ordner in den Basisordnern.
+- Upload-Endpunkt `/api/onedrive_mcp/<entry_id>/upload`: nimmt die rohen Bytes per `POST` mit den Headern
+  `X-Upload-Token` und `X-Upload-Filename` (prozentkodiertes UTF-8) an. Nur JPEG, PNG, WebP, GIF, HEIC und PDF, an den
+  Bytes geprüft, Endung passend zum Inhalt. Vorhandene Namen bekommen von OneDrive eine freie Variante, nichts wird
+  überschrieben. Bis 4 MB einfacher Upload, darüber Upload-Session. Die Datei bleibt nur im Arbeitsspeicher.
+- Ohne offenes Token antwortet der Endpunkt wie ein unbekannter Pfad (404). Mit offenem Token zählen falsche oder
+  fehlende Tokens für die IP-Sperre von Home Assistant.
+- Optionen: erlaubte Basisordner (Liste, Standard leer), Gültigkeit des Tokens (1–30 Minuten, Standard 2), maximale
+  Dateigröße (1–50 MB, Standard 20).
+- Audit-Log: Einträge des Endpunkts (`upload_endpoint`) mit Dateigröße, Umbenennung durch OneDrive und abgewiesenen
+  Versuchen (ohne Token und Inhalt).
+
+### Entfernt
+- Probe-Endpunkt aus 1.1.0b1 (`upload_probe`).
+
+### Dokumentation
+- Spike-Ergebnis (D47, OFFENE-PUNKTE 11 geklärt), Umsetzung (D48), README-Abschnitt „Direkt-Upload“.
+
 ## [1.1.0b1] - 2026-12-04
 
 Vorabversion für M8 (Direkt-Upload): nur ein Test-Endpunkt (Spike), noch kein neuer Upload-Weg. Kein Release nötig –

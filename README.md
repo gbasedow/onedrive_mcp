@@ -3,11 +3,13 @@
 Home-Assistant-Custom-Integration mit eigenem MCP-Server: Claude (claude.ai, Claude Code) liest und verwaltet dein
 persönliches Microsoft OneDrive – an beliebigem Pfad, nicht nur in einem App-Ordner. Lesen, suchen, Dateien lesen
 (Text, Bilder, PDF-Text), Ordner anlegen, hochladen, verschieben, umbenennen, in den Papierkorb legen und daraus
-wiederherstellen; jede
-Änderung mit Vorschau und Bestätigungscode, jeder Aufruf im Audit-Log.
+wiederherstellen, Fotos und PDFs direkt aus Claudes Arbeitsumgebung hochladen; jede Änderung mit Vorschau und
+Bestätigungscode, jeder Aufruf im Audit-Log.
 
-> **Stand: 1.0.0.** Alle zehn Tools sind fertig und mit einem echten OneDrive getestet. Updates kommen über Releases
-> (siehe [`CHANGELOG.md`](CHANGELOG.md)).
+> **Stand: 1.1.0.** Die zehn Tools aus 1.0.0 sind mit einem echten OneDrive getestet. Neu ist der
+> [Direkt-Upload](#direkt-upload-fotos-scans-pdfs) (`onedrive_request_upload_token`); dessen Weg bis Home Assistant ist
+> aus der Arbeitsumgebung getestet, der Upload zu OneDrive noch nicht. Updates kommen über Releases (siehe
+> [`CHANGELOG.md`](CHANGELOG.md)).
 
 ## Inhalt
 
@@ -119,6 +121,7 @@ Unterhaltung.
 | `onedrive_rename`        | Ändern  | Datei/Ordner umbenennen                  | aus      |
 | `onedrive_delete`        | Löschen | Datei/Ordner in den Papierkorb legen     | aus      |
 | `onedrive_restore`       | Ändern  | Datei/Ordner aus dem Papierkorb zurück   | aus      |
+| `onedrive_request_upload_token` | Ändern | Einmal-Adresse für den Direkt-Upload | aus |
 
 Pfade beginnen immer an der OneDrive-Wurzel (`/`), z. B. `/Dokumente/Rechnungen/2026`. Groß-/Kleinschreibung spielt
 für OneDrive keine Rolle.
@@ -187,6 +190,38 @@ Claude:  onedrive_create_folder {"path": "/Projekte/2027", "confirm_token": "eyJ
   *Beispiel:* „Stell den gestern gelöschten Ordner /Projekte/Alt wieder her" → Claude sucht im Audit-Log die
   `item_id` → `{"item_id": "ED94…!s96f4…"}`
 
+### Direkt-Upload (Fotos, Scans, PDFs)
+
+In der Arbeitsumgebung von claude.ai (dort, wo Claude Dateien wie Fotos bearbeitet) werden größere Base64-Inhalte
+unbemerkt abgeschnitten; `onedrive_upload` taugt dort nur für kleine Dateien. Der Direkt-Upload schickt die Datei
+stattdessen per HTTPS aus der Arbeitsumgebung an Home Assistant und von dort sofort zu OneDrive – nie als Text durch
+den Chat.
+
+1. `onedrive_request_upload_token(destination)` – Zielordner angeben; nach Vorschau und Bestätigung (wie oben) liefert
+   das Tool eine Upload-Adresse und ein **Einmal-Token** (Standard 2 Minuten gültig).
+2. Claude schickt die Datei aus der Arbeitsumgebung an diese Adresse:
+
+   ```bash
+   curl -sS -X POST --data-binary @foto.jpg -H 'X-Upload-Token: <Token>' -H 'X-Upload-Filename: Beleg.jpg' \
+     'https://<externe HA-URL>/api/onedrive_mcp/<entry_id>/upload'
+   ```
+
+   Die Antwort nennt den Pfad, unter dem die Datei liegt (`path`). Den Dateinamen mit Umlauten prozentkodiert
+   schicken (`Beleg%20M%C3%BCller.jpg`).
+
+Regeln:
+- Nur **JPEG, PNG, WebP, GIF, HEIC und PDF**, an den Bytes geprüft; die Endung muss zum Inhalt passen. Bis 20 MB
+  (einstellbar bis 50 MB).
+- Nur in **Basisordner**, die du im Konfigurationsdialog einträgst (z. B. `/Obsidian`), und deren Unterordner.
+  **Standard: keiner** – ohne Eintrag gibt das Tool kein Token aus.
+- Gibt es den Namen schon, vergibt OneDrive einen freien (z. B. `Beleg 1.jpg`); **überschrieben wird nie**.
+- Die Datei bleibt nur im Arbeitsspeicher von Home Assistant, nichts landet auf der Platte.
+- Das Token gilt einmal. Solange keins offen ist, antwortet die Adresse wie ein nicht vorhandener Pfad. Ist eins offen,
+  zählen Anfragen mit falschem oder fehlendem Token für die IP-Sperre von Home Assistant.
+
+Voraussetzung: Home Assistant ist von außen erreichbar (externe URL oder Nabu Casa), und die Arbeitsumgebung darf
+diese Adresse aufrufen (in claude.ai unter *Einstellungen → Capabilities* die Domain freigeben).
+
 ## Optionen
 
 *Einstellungen → Geräte & Dienste → OneDrive MCP → Konfigurieren* zeigt die Verbindungsdaten und bietet (alles wirkt
@@ -204,6 +239,9 @@ sofort, ohne Neuladen):
 | Bestätigungscode gültig für | 1–30 Minuten | 5 |
 | Tools ohne Bestätigungscode | nur ändernde und löschende Tools | keines |
 | Tageslimit fürs Löschen (Elemente) | 0–100 000 je Kalendertag; ein Ordner zählt mit seinem Inhalt; 0 = ohne Limit | 0 |
+| Direkt-Upload: erlaubte Basisordner | bis 20 Ordner; `/` = ganzes OneDrive | keiner (kein Token) |
+| Direkt-Upload: Token gültig für | 1–30 Minuten | 2 |
+| Direkt-Upload: maximale Dateigröße | 1–50 MB | 20 MB |
 
 ## Sicherheit und Risiken
 
@@ -220,6 +258,8 @@ sofort, ohne Neuladen):
 - Dateiinhalte werden über eine von Microsoft signierte Adresse geladen bzw. hochgeladen, ohne das Graph-Token
   weiterzugeben, und nie über das eingestellte Limit hinaus. Größere Anfragen als Home Assistants Standard (16 MB)
   nimmt der Endpunkt nur vom erlaubten Benutzer an.
+- Der Upload-Endpunkt des Direkt-Uploads braucht kein Home-Assistant-Token (die Arbeitsumgebung hat keins); ihn
+  schützen das Einmal-Token (256 Bit, kurz gültig, nur für einen Zielordner), Basisordner, Typ- und Größenprüfung.
 
 **Was du wissen solltest:**
 
@@ -232,6 +272,10 @@ sofort, ohne Neuladen):
 - **Ohne Tageslimit** kann ein fehlgeleitetes Modell über viele Aufrufe große Teile des OneDrive in den Papierkorb
   legen – umkehrbar, solange der Papierkorb sie behält.
 - **Tools ohne Bestätigungscode** führen schon den ersten Aufruf aus.
+- **IP-Sperre beim Direkt-Upload:** Die Arbeitsumgebung von claude.ai teilt sich ihre Ausgangsadressen mit anderen.
+  Schicken Dritte in der kurzen Zeit, in der ein Token offen ist, Anfragen mit falschem Token an deinen Endpunkt,
+  kann Home Assistant genau diese Adresse sperren; dann scheitern auch deine Uploads (Sperre in
+  `ip_bans.yaml` aufheben).
 
 **Empfehlungen:** einen eigenen HA-Benutzer ohne Administratorrechte verwenden; nur die Tools einschalten, die du
 brauchst; ein Tageslimit fürs Löschen setzen; den Bestätigungscode eingeschaltet lassen; ab und zu ins Audit-Log
@@ -256,6 +300,9 @@ schauen; das Zugriffstoken für Claude Code nicht weitergeben.
   darüber steht `count_complete: false`, und mit gesetztem Tageslimit wird ein solcher Ordner abgelehnt.
 - **Große Uploads** über 4 MB laufen in Teilstücken über eine Upload-Session; das ist mit nachgestellten Antworten
   getestet, nicht mit einem echten OneDrive.
+- **Direkt-Upload:** Aus der Arbeitsumgebung ist der Weg bis Home Assistant mit Dateien bis 20 MB getestet
+  (Spike 1.1.0b1, unverändert angekommen); der Upload zu OneDrive mit automatischem Umbenennen ist bisher nur mit
+  nachgestellten Antworten getestet.
 - **Dateiformate:** Word, Excel und andere Formate liefert `onedrive_download` nur als Metadaten mit Weblink.
 - **Ältere Elemente:** Manche ältere OneDrive-Elemente findet Microsoft über den Pfad nicht; die Tools suchen sie
   dann im übergeordneten Ordner und nehmen nur einen eindeutigen Treffer.

@@ -37,8 +37,11 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
 )
 
+from .client.graph import InvalidPathError, normalize_path
 from .connect_info import claude_code_command, connection_url
 from .const import (
     AUDIT_RETENTION_MAX_DAYS,
@@ -47,6 +50,7 @@ from .const import (
     CONF_AUDIT_RETENTION_DAYS,
     CONF_CONFIRM_TTL_MIN,
     CONF_CREATE_MISSING_FOLDERS,
+    CONF_DIRECT_UPLOAD_MAX_MB,
     CONF_ENABLED_TOOLS,
     CONF_KNOWN_TOOLS,
     CONF_MAX_DELETE_PER_DAY,
@@ -54,11 +58,14 @@ from .const import (
     CONF_MAX_TEXT_MB,
     CONF_MAX_UPLOAD_MB,
     CONF_TOOLS_WITHOUT_CONFIRMATION,
+    CONF_UPLOAD_BASE_FOLDERS,
+    CONF_UPLOAD_TOKEN_TTL_MIN,
     CONFIRM_TTL_MAX_MIN,
     CONFIRM_TTL_MIN_MIN,
     DEFAULT_AUDIT_RETENTION_DAYS,
     DEFAULT_CONFIRM_TTL_MIN,
     DEFAULT_CREATE_MISSING_FOLDERS,
+    DEFAULT_DIRECT_UPLOAD_MAX_MB,
     DEFAULT_MAX_FILE_MB,
     DEFAULT_MAX_TEXT_MB,
     DEFAULT_MAX_UPLOAD_MB,
@@ -68,11 +75,14 @@ from .const import (
     GRAPH_TIMEOUT_S,
     MAX_DELETE_PER_DAY_LIMIT,
     MAX_FILE_MB,
+    MAX_UPLOAD_BASE_FOLDERS,
     MIN_LIMIT_MB,
     OAUTH2_SCOPES,
 )
 from .limits import delete_limit
 from .mcp.registry import CONFIRMABLE_TOOLS, TOOL_NAMES, TOOL_SPECS, enabled_tool_names
+from .mcp.tools.common import path_key
+from .mcp.tools.direct_upload import base_folders, upload_token_ttl_minutes
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -219,6 +229,32 @@ def _int_in_range(value: Any, minimum: int, maximum: int) -> int | None:
     return number if minimum <= number <= maximum else None
 
 
+def _upload_folders(value: Any) -> list[str] | None:
+    """Basisordner fürs Direkt-Upload (D46): Pfade normalisiert, doppelte (wie OneDrive verglichen) entfernt; leere
+    Zeilen übergangen. None bei unbrauchbarer Eingabe oder mehr als ``MAX_UPLOAD_BASE_FOLDERS`` Ordnern."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, list):
+        return None
+    folders: list[str] = []
+    seen: set[str] = set()
+    for raw in value:
+        if not isinstance(raw, str):
+            return None
+        if not raw.strip():
+            continue
+        try:
+            folder = normalize_path(raw.strip())
+        except InvalidPathError:
+            return None
+        if path_key(folder) not in seen:
+            seen.add(path_key(folder))
+            folders.append(folder)
+    return folders if len(folders) <= MAX_UPLOAD_BASE_FOLDERS else None
+
+
 def _options_schema(users: list[tuple[str, str]]) -> probatio.Schema:
     tool_options = [SelectOptionDict(value=spec.name, label=f"{spec.name} ({spec.level.value})") for spec in TOOL_SPECS]
     # Nur Tools mit Vorschau + Code können von der Bestätigung ausgenommen werden (D8).
@@ -247,13 +283,18 @@ def _options_schema(users: list[tuple[str, str]]) -> probatio.Schema:
             probatio.Required(CONF_MAX_DELETE_PER_DAY): NumberSelector(
                 NumberSelectorConfig(min=0, max=MAX_DELETE_PER_DAY_LIMIT, step=1, mode=NumberSelectorMode.BOX)
             ),
+            # M8 (D46): Direkt-Upload – Basisordner (Standard leer), Gültigkeit des Tokens, größte Datei.
+            probatio.Optional(CONF_UPLOAD_BASE_FOLDERS): TextSelector(TextSelectorConfig(multiple=True)),
+            probatio.Required(CONF_UPLOAD_TOKEN_TTL_MIN): _number(CONFIRM_TTL_MIN_MIN, CONFIRM_TTL_MAX_MIN, "min"),
+            probatio.Required(CONF_DIRECT_UPLOAD_MAX_MB): _number(MIN_LIMIT_MB, MAX_FILE_MB, "MB"),
         }
     )
 
 
 class OneDriveMcpOptionsFlow(OptionsFlow):
-    """Konfigurationsdialog (D17, D20, D21, D23–D27, D32): Tool-Schalter, Aufbewahrung, Größenlimits, erlaubter Benutzer,
-    Upload-Grenze, Zwischenordner, Gültigkeit und Ausnahmen des Bestätigungscodes, Tageslimit fürs Löschen.
+    """Konfigurationsdialog (D17, D20, D21, D23–D27, D32, D46): Tool-Schalter, Aufbewahrung, Größenlimits, erlaubter
+    Benutzer, Upload-Grenze, Zwischenordner, Gültigkeit und Ausnahmen des Bestätigungscodes, Tageslimit fürs Löschen,
+    Direkt-Upload (Basisordner, Gültigkeit des Tokens, größte Datei).
 
     Zeigt außerdem Verbindungs-URL und Claude-Code-Befehl. Alle Einstellungen wirken ohne Neuladen: Tools, Limits und
     Aufbewahrung werden je Aufruf gelesen, der erlaubte Benutzer je Anfrage aus den Entry-Daten.
@@ -281,6 +322,9 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             CONF_CONFIRM_TTL_MIN: entry.options.get(CONF_CONFIRM_TTL_MIN, DEFAULT_CONFIRM_TTL_MIN),
             CONF_TOOLS_WITHOUT_CONFIRMATION: list(entry.options.get(CONF_TOOLS_WITHOUT_CONFIRMATION, [])),
             CONF_MAX_DELETE_PER_DAY: delete_limit(entry.options),
+            CONF_UPLOAD_BASE_FOLDERS: base_folders(entry.options),
+            CONF_UPLOAD_TOKEN_TTL_MIN: upload_token_ttl_minutes(entry.options),
+            CONF_DIRECT_UPLOAD_MAX_MB: entry.options.get(CONF_DIRECT_UPLOAD_MAX_MB, DEFAULT_DIRECT_UPLOAD_MAX_MB),
         }
         url = connection_url(self.hass, entry.entry_id)
         return self.async_show_form(
@@ -307,6 +351,8 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             (CONF_MAX_UPLOAD_MB, MIN_LIMIT_MB, MAX_FILE_MB),
             (CONF_CONFIRM_TTL_MIN, CONFIRM_TTL_MIN_MIN, CONFIRM_TTL_MAX_MIN),
             (CONF_MAX_DELETE_PER_DAY, 0, MAX_DELETE_PER_DAY_LIMIT),
+            (CONF_UPLOAD_TOKEN_TTL_MIN, CONFIRM_TTL_MIN_MIN, CONFIRM_TTL_MAX_MIN),
+            (CONF_DIRECT_UPLOAD_MAX_MB, MIN_LIMIT_MB, MAX_FILE_MB),
         ):
             if (number := _int_in_range(user_input.get(key), minimum, maximum)) is None:
                 errors[key] = "out_of_range"
@@ -315,6 +361,9 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
         skipped = user_input.get(CONF_TOOLS_WITHOUT_CONFIRMATION) or []
         if not isinstance(skipped, list) or not set(skipped) <= set(CONFIRMABLE_TOOLS):
             errors[CONF_TOOLS_WITHOUT_CONFIRMATION] = "invalid_tools"
+        folders = _upload_folders(user_input.get(CONF_UPLOAD_BASE_FOLDERS))
+        if folders is None:
+            errors[CONF_UPLOAD_BASE_FOLDERS] = "invalid_folders"
         create_missing = user_input.get(CONF_CREATE_MISSING_FOLDERS)
         if not isinstance(create_missing, bool):
             errors[CONF_CREATE_MISSING_FOLDERS] = "invalid_value"
@@ -326,6 +375,7 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             CONF_KNOWN_TOOLS: [spec.name for spec in TOOL_SPECS],
             CONF_TOOLS_WITHOUT_CONFIRMATION: [name for name in CONFIRMABLE_TOOLS if name in set(skipped)],
             CONF_CREATE_MISSING_FOLDERS: create_missing,
+            CONF_UPLOAD_BASE_FOLDERS: folders,
             **numbers,
         }
         return options, {}
