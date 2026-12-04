@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "upload_endpoint": {
+        "default": "mdi:upload-off",
+        "state": {
+          "on": "mdi:upload"
+        }
+      }
+    }
+  }
+}

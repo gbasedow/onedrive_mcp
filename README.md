@@ -6,7 +6,7 @@ persönliches Microsoft OneDrive – an beliebigem Pfad, nicht nur in einem App-
 wiederherstellen, Fotos und PDFs direkt aus Claudes Arbeitsumgebung hochladen; jede Änderung mit Vorschau und
 Bestätigungscode, jeder Aufruf im Audit-Log.
 
-> **Stand: 1.1.0.** Die zehn Tools aus 1.0.0 sind mit einem echten OneDrive getestet. Neu ist der
+> **Stand: 1.2.0.** Die zehn Tools aus 1.0.0 sind mit einem echten OneDrive getestet. Neu seit 1.1.0 ist der
 > [Direkt-Upload](#direkt-upload-fotos-scans-pdfs) (`onedrive_request_upload_token`); dessen Weg bis Home Assistant ist
 > aus der Arbeitsumgebung getestet, der Upload zu OneDrive noch nicht. Updates kommen über Releases (siehe
 > [`CHANGELOG.md`](CHANGELOG.md)).
@@ -212,12 +212,15 @@ den Chat.
 Regeln:
 - Nur **JPEG, PNG, WebP, GIF, HEIC und PDF**, an den Bytes geprüft; die Endung muss zum Inhalt passen. Bis 20 MB
   (einstellbar bis 50 MB).
-- Nur in **Basisordner**, die du im Konfigurationsdialog einträgst (z. B. `/Obsidian`), und deren Unterordner.
-  **Standard: keiner** – ohne Eintrag gibt das Tool kein Token aus.
+- In **jeden vorhandenen Ordner** (seit 1.2.0); welcher, zeigt die Vorschau, freigegeben wird er mit dem
+  Bestätigungscode.
 - Gibt es den Namen schon, vergibt OneDrive einen freien (z. B. `Beleg 1.jpg`); **überschrieben wird nie**.
 - Die Datei bleibt nur im Arbeitsspeicher von Home Assistant, nichts landet auf der Platte.
-- Das Token gilt einmal. Solange keins offen ist, antwortet die Adresse wie ein nicht vorhandener Pfad. Ist eins offen,
-  zählen Anfragen mit falschem oder fehlendem Token für die IP-Sperre von Home Assistant.
+- Das Token gilt einmal. Solange keins offen ist, ist der Endpunkt aus: Die Adresse antwortet wie ein nicht
+  vorhandener Pfad. Ist eins offen, zählen Anfragen mit falschem oder fehlendem Token für die IP-Sperre von Home
+  Assistant.
+- Der Binärsensor **„Upload-Endpunkt aktiv“** (Diagnose) zeigt den Zustand: an, solange ein Token offen ist, mit „Aktiv
+  bis“; aus, sobald es benutzt wird, abläuft oder das Tool ausgeschaltet wird.
 
 Voraussetzung: Home Assistant ist von außen erreichbar (externe URL oder Nabu Casa), und die Arbeitsumgebung darf
 diese Adresse aufrufen (in claude.ai unter *Einstellungen → Capabilities* die Domain freigeben).
@@ -239,7 +242,6 @@ sofort, ohne Neuladen):
 | Bestätigungscode gültig für | 1–30 Minuten | 5 |
 | Tools ohne Bestätigungscode | nur ändernde und löschende Tools | keines |
 | Tageslimit fürs Löschen (Elemente) | 0–100 000 je Kalendertag; ein Ordner zählt mit seinem Inhalt; 0 = ohne Limit | 0 |
-| Direkt-Upload: erlaubte Basisordner | bis 20 Ordner; `/` = ganzes OneDrive | keiner (kein Token) |
 | Direkt-Upload: Token gültig für | 1–30 Minuten | 2 |
 | Direkt-Upload: maximale Dateigröße | 1–50 MB | 20 MB |
 
@@ -259,7 +261,8 @@ sofort, ohne Neuladen):
   weiterzugeben, und nie über das eingestellte Limit hinaus. Größere Anfragen als Home Assistants Standard (16 MB)
   nimmt der Endpunkt nur vom erlaubten Benutzer an.
 - Der Upload-Endpunkt des Direkt-Uploads braucht kein Home-Assistant-Token (die Arbeitsumgebung hat keins); ihn
-  schützen das Einmal-Token (256 Bit, kurz gültig, nur für einen Zielordner), Basisordner, Typ- und Größenprüfung.
+  schützen das Einmal-Token (256 Bit, kurz gültig, nur für einen per Code freigegebenen Zielordner), Typ- und
+  Größenprüfung.
 
 **Was du wissen solltest:**
 

@@ -5,6 +5,23 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-04
+
+Direkt-Upload in jeden Ordner, und ein Sensor zeigt, wann der Upload-Endpunkt an ist.
+
+**Vor dem Benutzen:** Die Option „Direkt-Upload: erlaubte Basisordner“ aus 1.1.0 gibt es nicht mehr. Eingetragene
+Ordner werden nicht mehr beachtet und beim nächsten Speichern der Optionen entfernt. Das Tool bleibt standardmäßig aus.
+
+### Geändert
+- `onedrive_request_upload_token` gibt ein Token für jeden vorhandenen Ordner aus, auch für `/` (D49). Den Ordner
+  zeigt wie bisher die Vorschau, freigegeben wird er mit dem Bestätigungscode.
+
+### Neu
+- Binärsensor „Upload-Endpunkt aktiv“ (Diagnose, je Eintrag), D49: an, solange ein Upload-Token offen ist, mit den
+  Attributen „Offene Tokens“ und „Aktiv bis“. Er schaltet aus, sobald das Token benutzt wird, abläuft oder das Tool
+  ausgeschaltet wird – auch ohne weitere Anfrage. Kein Token und kein Zielordner in den Attributen.
+- Der Konfigurationsdialog erklärt beim Feld zur Token-Gültigkeit, dass der Endpunkt ohne offenes Token aus ist.
+
 ## [1.1.0] - 2026-12-04
 
 Direkt-Upload (M8): Fotos, Scans und PDFs gehen aus Claudes Arbeitsumgebung direkt nach OneDrive, ohne als Text durch

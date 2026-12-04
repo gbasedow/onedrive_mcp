@@ -47,7 +47,7 @@ Microsoft Graph API  (https://graph.microsoft.com/v1.0/me/drive/...)
 OneDrive (persönliches Microsoft-Konto)
 ```
 
-Direkt-Upload (M8, D46, D48) als zweiter Weg in HA, ohne HA-Token:
+Direkt-Upload (M8, D46, D48, D49) als zweiter Weg in HA, ohne HA-Token:
 
 ```
 Arbeitsumgebung von claude.ai ──HTTPS POST, X-Upload-Token (einmalig)──▶ Nabu Casa ──▶
@@ -96,7 +96,8 @@ der Nutzer nimmt sie über `CONF_TOOLS_WITHOUT_CONFIRMATION` aus.
   gmx_mail_mcp).
 - Vollständiges Audit-Log aller Operationen, Retention konfigurierbar (D9).
 - Upload-Endpunkt des Direkt-Uploads ohne HA-Token, geschützt durch Einmal-Token (256 Bit, kurz gültig, an einen
-  Ordner gebunden), Basisordner, Typ- und Größenprüfung; Fehlversuche zählen für HAs IP-Sperre (D46, D48).
+  Ordner gebunden), Typ- und Größenprüfung; Fehlversuche zählen für HAs IP-Sperre (D46, D48). Ordner frei wählbar,
+  Freigabe per Bestätigungscode (D49); Binärsensor „Upload-Endpunkt aktiv“ zeigt, ob ein Token offen ist.
 - `Files.ReadWrite.All` ist das einzige benötigte Graph-Scope; keine weitergehenden
   Berechtigungen anfordern.
 
@@ -105,7 +106,7 @@ der Nutzer nimmt sie über `CONF_TOOLS_WITHOUT_CONFIRMATION` aus.
 Config-Flow (seit M1, `config_flow.py`):
 - OAuth2-Setup (Login via Microsoft, Redirect, Token-Speicherung), erlaubter Benutzer (seit M2, D13).
 - Options-Flow (D17): `CONF_ENABLED_TOOLS`, `CONF_AUDIT_RETENTION_DAYS` und Wechsel des erlaubten Benutzers ab M3;
-  `CONF_TOOLS_WITHOUT_CONFIRMATION` ab M4; Basisordner, Token-Gültigkeit und Größe des Direkt-Uploads ab M8.
+  `CONF_TOOLS_WITHOUT_CONFIRMATION` ab M4; Token-Gültigkeit und Größe des Direkt-Uploads ab M8 (Basisordner nur in 1.1.0, D49).
 
 ## 6. Tests
 
@@ -125,7 +126,7 @@ Graph-Client über `aioresponses` oder ähnliches gemockt. CI-Workflow siehe
 | M5 | DELETE-Tool (in vorhandene Schalter und Bestätigungs-Ausnahmen eingereiht), nur Papierkorb, Tageslimit (D30–D33) | erledigt (0.4.0) |
 | M6 | Veröffentlichung vorbereitet (Marketplace/HACS, `hacs.json`, Kategorie, CI-Abgleich, nächtliche Prüfung), README, Zwei-Schritt-Modul, Audit-Ergänzungen (D34–D37) | erledigt (0.5.0) |
 | M7 | `onedrive_restore` (Wiederherstellen aus dem Papierkorb über die `item_id` aus dem Audit-Log, D38–D41), Icon (D42) | erledigt (0.6.0, Korrekturen 0.6.1–0.6.3 nach den Live-Tests, D43–D45); live getestet, 1.0.0 als erstes Release (D35, D42) |
-| M8 | Direkt-Upload aus der Arbeitsumgebung: `onedrive_request_upload_token`, Upload-Endpunkt mit Einmal-Token (D46); Spike Probe-Endpunkt (D47), Umsetzung (D48) | erledigt (1.1.0) |
+| M8 | Direkt-Upload aus der Arbeitsumgebung: `onedrive_request_upload_token`, Upload-Endpunkt mit Einmal-Token (D46); Spike Probe-Endpunkt (D47), Umsetzung (D48); jeder Ordner und Sensor (D49) | erledigt (1.1.0, 1.2.0) |
 
 ## 8. Risiken
 

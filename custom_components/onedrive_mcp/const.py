@@ -90,14 +90,14 @@ DEFAULT_MAX_UPLOAD_MB: Final = 10
 CONF_MAX_DELETE_PER_DAY: Final = "max_delete_per_day"
 DEFAULT_MAX_DELETE_PER_DAY: Final = 0
 MAX_DELETE_PER_DAY_LIMIT: Final = 100_000
-# Direkt-Upload (M8, D46, D48): Basisordner (Liste, Standard leer = kein Token), Gültigkeit des Upload-Tokens,
-# größte Datei. Header der Upload-Anfrage: Token und Dateiname (prozentkodiertes UTF-8).
-CONF_UPLOAD_BASE_FOLDERS: Final = "upload_base_folders"
+# Direkt-Upload (M8, D46, D48, D49): Gültigkeit des Upload-Tokens, größte Datei; Ziel ist jeder vorhandene Ordner.
+# Header der Upload-Anfrage: Token und Dateiname (prozentkodiertes UTF-8).
 CONF_UPLOAD_TOKEN_TTL_MIN: Final = "upload_token_ttl_minutes"  # noqa: S105 - Optionsname, kein Token
 DEFAULT_UPLOAD_TOKEN_TTL_MIN: Final = 2
 CONF_DIRECT_UPLOAD_MAX_MB: Final = "direct_upload_max_mb"
 DEFAULT_DIRECT_UPLOAD_MAX_MB: Final = 20
-MAX_UPLOAD_BASE_FOLDERS: Final = 20
+# Option aus 1.1.0, die es seit 1.2.0 nicht mehr gibt (D49); wird beim nächsten Speichern der Optionen entfernt.
+LEGACY_UPLOAD_BASE_FOLDERS: Final = "upload_base_folders"
 # Höchstens so viele offene Upload-Tokens je Entry; das älteste fällt weg.
 MAX_PENDING_UPLOAD_TOKENS: Final = 10
 HEADER_UPLOAD_TOKEN: Final = "X-Upload-Token"  # noqa: S105 - Header-Name, kein Token
