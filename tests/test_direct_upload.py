@@ -541,7 +541,11 @@ async def test_bad_filename_keeps_token(
     body = await resp.json()
     assert (body["ok"], body["error"]) == (False, code)
     assert entry.runtime_data.uploads.peek(token) is not None  # Name korrigieren und erneut senden
-    assert _audit(entry)[0]["error"] == code
+    record = _audit(entry)[0]
+    assert record["error"] == code
+    # Gültiger Name (nur die Art ist nicht erlaubt): voller Pfad; ungültiger Name: nur der Zielordner (D53).
+    expected_path = f"/Obsidian/Attachments/{name}" if code == "type_not_allowed" else "/Obsidian/Attachments"
+    assert record["path"] == expected_path
     assert aioclient_mock.call_count == 0
     assert _failed(hass) == 0
 
@@ -555,6 +559,8 @@ async def test_declared_size_over_limit_keeps_token(
     assert resp.status == 413
     assert (await resp.json())["error"] == "too_large"
     assert entry.runtime_data.uploads.peek(token) is not None
+    record = _audit(entry)[0]
+    assert (record["error"], record["path"]) == ("too_large", "/Obsidian/Attachments/beleg.jpg")
     assert aioclient_mock.call_count == 0
 
 

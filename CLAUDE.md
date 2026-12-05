@@ -16,8 +16,8 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 ## 2. Herkunft und Stand
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
-`docs/DECISIONS.md` (D1–D52), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **1.3.0** (Direkt-Upload für viele Dateiarten, D51; davor 1.2.1 mit D50 und 1.2.0 mit M8 Direkt-Upload, D46–D49) auf Basis von **1.0.0** – M7 umgesetzt und live getestet (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
+`docs/DECISIONS.md` (D1–D53), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
+Architektur siehe `SPEC.md`. Aktueller Stand: **1.3.1** (Korrektur D53; davor 1.3.0 mit Direkt-Upload für viele Dateiarten, D51/D52; davor 1.2.1 mit D50 und 1.2.0 mit M8 Direkt-Upload, D46–D49) auf Basis von **1.0.0** – M7 umgesetzt und live getestet (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
 0.4.0 mit D30–D33 und 0.3.1 mit Korrekturen D26a, D27a, D28, D29):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
@@ -56,6 +56,8 @@ in den Optionen über `RENAMED_TOOLS` in `mcp/registry.py`); Titel „Upload a l
 `onedrive_write_file` lehnt Base64 für Direkt-Upload-Arten ab (`use_direct_upload`, außer `overwrite`).
 Release 1.3.0 ist veröffentlicht und live getestet (2026-12-05, Nachtrag zu D51/D52): alle 11 Testfälle wie erwartet
 (DOCX, XLSX, ODT, MD, CSV in Windows-1252; Abweisung von Makros, ZIP und falschem Inhalt; `use_direct_upload`).
+1.3.1 (D53): Audit-Log des Upload-Endpunkts nennt bei `type_not_allowed`/`too_large` den vollen Pfad mit Dateinamen.
+Nächster Schritt: Release 1.3.1 durch den Nutzer.
 
 ## 3. Arbeitsregeln
 

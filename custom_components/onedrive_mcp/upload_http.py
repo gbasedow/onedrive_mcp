@@ -76,14 +76,18 @@ def upload_path(entry_id: str) -> str:
 
 
 class UploadError(Exception):
-    """Abgelehnter Upload nach gültigem Token: HTTP-Status, kurzer Code (Audit-Log), Meldung (für Claude)."""
+    """Abgelehnter Upload nach gültigem Token: HTTP-Status, kurzer Code (Audit-Log), Meldung (für Claude).
 
-    def __init__(self, status: HTTPStatus, code: str, message: str) -> None:
-        """Fehler mit Status, Code und Meldung."""
+    ``name``: bereits geprüfter Dateiname, falls bekannt (für den Pfad im Audit-Log, D53).
+    """
+
+    def __init__(self, status: HTTPStatus, code: str, message: str, *, name: str | None = None) -> None:
+        """Fehler mit Status, Code, Meldung und optional dem geprüften Namen."""
         super().__init__(message)
         self.status = status
         self.code = code
         self.message = message
+        self.name = name
 
 
 def parse_filename(raw: str | None, groups: tuple[str, ...]) -> tuple[str, str]:
@@ -114,6 +118,7 @@ def parse_filename(raw: str | None, groups: tuple[str, ...]) -> tuple[str, str]:
             HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
             "type_not_allowed",
             "Only these file extensions are allowed: " + ", ".join(allowed_extensions(groups)) + " (the content must match the extension)",
+            name=name,
         )
     return name, expected
 
@@ -151,10 +156,11 @@ class DirectUploadView(HomeAssistantView):
             name, expected = parse_filename(request.headers.get(HEADER_UPLOAD_FILENAME), allowed_groups(entry.options))
             max_bytes = direct_upload_max_bytes(entry.options)
             if request.content_length is not None and request.content_length > max_bytes:
-                raise UploadError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too_large", _too_large_text(max_bytes))
+                raise UploadError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too_large", _too_large_text(max_bytes), name=name)
         except UploadError as err:
-            # Token bleibt gültig: Name oder Größe lassen sich korrigieren.
-            _audit(entry, pending, outcome="error", error=err.code)
+            # Token bleibt gültig: Name oder Größe lassen sich korrigieren. Pfad mit Namen nur, wenn der Name gültig ist.
+            path = join_path(pending.destination, err.name) if err.name is not None else None
+            _audit(entry, pending, outcome="error", error=err.code, path=path)
             return _error(err)
 
         if runtime.uploads.consume(token) is None:  # gleichzeitig eingelöst oder eben abgelaufen

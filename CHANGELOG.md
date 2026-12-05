@@ -5,6 +5,15 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-05
+
+Korrektur aus dem Live-Test von 1.3.0 (D53).
+
+### Behoben
+- Direkt-Upload: Der Audit-Eintrag zu einer nicht erlaubten Dateiart (`type_not_allowed`) und zu einer angekündigten
+  zu großen Datei (`too_large`) nennt jetzt den vollen Pfad mit Dateinamen statt nur den Zielordner. Bei fehlendem
+  oder ungültigem Namen (`filename_missing`, `invalid_filename`) bleibt es beim Zielordner.
+
 ## [1.3.0] - 2026-12-05
 
 Der Direkt-Upload nimmt fast alle sinnvollen Dateien an, und Claude erkennt leichter, welches Upload-Tool passt (D51,
