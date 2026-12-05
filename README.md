@@ -223,7 +223,8 @@ Regeln:
   bis“; aus, sobald es benutzt wird, abläuft oder das Tool ausgeschaltet wird.
 
 Voraussetzung: Home Assistant ist von außen erreichbar (externe URL oder Nabu Casa), und die Arbeitsumgebung darf
-diese Adresse aufrufen (in claude.ai unter *Einstellungen → Capabilities* die Domain freigeben).
+diese Adresse aufrufen (in claude.ai unter *Einstellungen → Capabilities* die Domain freigeben; in Claude Code im Web
+den Host in die erlaubten Hosts der Umgebung aufnehmen).
 
 ## Optionen
 
@@ -301,17 +302,21 @@ schauen; das Zugriffstoken für Claude Code nicht weitergeben.
   Audit-Log steht, lässt sich deshalb nur im OneDrive-Web wiederherstellen.
 - **Löschvorschau:** Der Inhalt eines Ordners wird bis 1000 Elemente bzw. 200 aufgelistete Unterordner gezählt;
   darüber steht `count_complete: false`, und mit gesetztem Tageslimit wird ein solcher Ordner abgelehnt.
-- **Große Uploads** über 4 MB laufen in Teilstücken über eine Upload-Session; das ist mit nachgestellten Antworten
-  getestet, nicht mit einem echten OneDrive.
-- **Direkt-Upload:** Aus der Arbeitsumgebung ist der Weg bis Home Assistant mit Dateien bis 20 MB getestet
-  (Spike 1.1.0b1, unverändert angekommen); der Upload zu OneDrive mit automatischem Umbenennen ist bisher nur mit
-  nachgestellten Antworten getestet.
+- **Große Uploads** über 4 MB laufen in Teilstücken über eine Upload-Session; mit einem echten OneDrive ist das über
+  den Direkt-Upload getestet (7 MB, unverändert angekommen), bei `onedrive_upload` nur mit nachgestellten Antworten.
+- **Direkt-Upload:** Live getestet (1.2.0) über Nabu Casa aus Claude Code im Web: Dateien bis 7 MB kamen Byte für Byte
+  unverändert in OneDrive an, der Weg bis Home Assistant ist bis 20 MB getestet (Spike 1.1.0b1); über 20 MB ist nichts
+  getestet. Automatisches Umbenennen, Typprüfung, Größenlimit, Einmal-Token und Ablauf verhalten sich wie beschrieben.
+  Arbeitsumgebungen mit eingeschränktem Netz brauchen die HA-Adresse auf ihrer Freigabeliste (sonst meldet der Proxy
+  `CONNECT tunnel failed, response 403`, Home Assistant wird gar nicht erreicht). Bekannt (Korrektur in 1.2.1): Im
+  Audit-Log fehlt beim Fehler `not_found` von `onedrive_request_upload_token` der Pfad (`path: null`).
 - **Dateiformate:** Word, Excel und andere Formate liefert `onedrive_download` nur als Metadaten mit Weblink.
 - **Ältere Elemente:** Manche ältere OneDrive-Elemente findet Microsoft über den Pfad nicht; die Tools suchen sie
   dann im übergeordneten Ordner und nehmen nur einen eindeutigen Treffer.
 - **Drosselung:** Verlangt Microsoft eine Pause (HTTP 429/503), wartet die Integration bis 30 Sekunden und meldet
   sonst einen Fehler mit der Wartezeit.
-- **Konten und Entities:** gebaut und getestet für ein Microsoft-Konto; keine Sensoren oder anderen Entities.
+- **Konten und Entities:** gebaut und getestet für ein Microsoft-Konto; einzige Entity ist der Binärsensor
+  „Upload-Endpunkt aktiv“ (seit 1.2.0).
 
 ## Architektur und Entwicklung
 
