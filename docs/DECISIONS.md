@@ -537,3 +537,23 @@ Beschreibung (D51) lenkt auch der Name die Wahl des Modells:
 - Alte Audit-Einträge behalten den alten Namen. Das Feld `action` der Vorschau bleibt `request_upload_token`.
 - Im MCP-Client erscheinen die neuen Namen nach dem erneuten Verbinden; pro Tool gesetzte Freigaben im Client und
   Skills/Prompts mit den alten Namen passt der Nutzer an.
+
+**Nachtrag zu D51/D52 – Live-Test 1.3.0 (2026-12-05):** Aus der Arbeitsumgebung (Claude Code im Web) über Nabu Casa
+in `/Test MCP/1.3.0-Test`, Bestätigungscode für alle Tools. Alle 11 Testfälle wie erwartet:
+- Tool-Liste: `onedrive_write_file` und `onedrive_upload_local_file` vorhanden, die alten Namen fehlen; die
+  Beschreibungen nennen die Dateiarten und verweisen aufeinander. Die Vorschau nennt `allowed_extensions` mit Office,
+  OpenDocument und Text, ohne Audio/Video (Voreinstellung).
+- Endpunkt, je Token eine Datei, 201 mit unverändertem Namen und gleicher Größe wie lokal: DOCX mit Umlauten
+  (`Prüfbericht-Ä.docx`, 36 691 B, python-docx), XLSX mit Zahlen und Formeln (openpyxl), Markdown in UTF-8, CSV in
+  Windows-1252 mit `;`, ODT (minimal, `mimetype` zuerst und ungepackt).
+- Abweisungen: DOCX mit `word/vbaProject.bin` → 415 `macros_not_allowed`, zweiter POST mit demselben Token → 404;
+  `test.zip` → 415 `type_not_allowed`, danach mit demselben Token ODT → 201; Text als `notiz.docx` → 415
+  `type_mismatch`. Keine der abgewiesenen Dateien liegt in OneDrive.
+- `onedrive_write_file` mit `base64` für `x.pdf` → Fehler `… (code: use_direct_upload)`, nichts angelegt; mit `text`
+  (`notiz.md`) Vorschau, Code, angelegt (102 B).
+- `onedrive_download`: Markdown (UTF-8) und CSV (Windows-1252) mit richtigen Umlauten.
+- Audit-Log: nur neue Namen (`onedrive_upload_local_file`, `onedrive_write_file`, `upload_endpoint`), Fehlercodes
+  wie oben; der 404 ohne offenes Token wird nicht protokolliert (wie vorgesehen).
+- Beobachtung: Beim `type_not_allowed`-Eintrag steht als Pfad nur der Zielordner (die Prüfung vor dem Lesen des
+  Bodys kennt den Namen im Audit-Aufruf nicht), bei `macros_not_allowed`/`type_mismatch` der volle Pfad. Nur das
+  Protokoll ist betroffen; keine Änderung beschlossen.

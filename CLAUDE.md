@@ -53,8 +53,9 @@ der Tools nennen den Code (`… (code: not_found)`).
 1.3.0 (D51): `file_types.py` (Gruppen Bilder/PDF/Office/OpenDocument/Text/Audio-Video, Option `direct_upload_types`,
 Makros → `macros_not_allowed`); Tools umbenannt (D52: `onedrive_write_file`, `onedrive_upload_local_file`, alte Namen
 in den Optionen über `RENAMED_TOOLS` in `mcp/registry.py`); Titel „Upload a local file“/„Write a text file“, Server-Anweisungen zur Tool-Wahl,
-`onedrive_write_file` lehnt Base64 für Direkt-Upload-Arten ab (`use_direct_upload`, außer `overwrite`). Nächster Schritt:
-Release 1.3.0 durch den Nutzer, dann Live-Test der neuen Arten (DOCX, XLSX, MD, CSV).
+`onedrive_write_file` lehnt Base64 für Direkt-Upload-Arten ab (`use_direct_upload`, außer `overwrite`).
+Release 1.3.0 ist veröffentlicht und live getestet (2026-12-05, Nachtrag zu D51/D52): alle 11 Testfälle wie erwartet
+(DOCX, XLSX, ODT, MD, CSV in Windows-1252; Abweisung von Makros, ZIP und falschem Inhalt; `use_direct_upload`).
 
 ## 3. Arbeitsregeln
 
