@@ -292,7 +292,7 @@ async def test_download_host_not_found(loaded_entry: MockConfigEntry, aioclient_
     result = await _call(loaded_entry, {"path": "/Docs/notiz.txt"})
 
     assert result["isError"] is True
-    assert result["content"][0]["text"] == "File not found: /Docs/notiz.txt"
+    assert result["content"][0]["text"] == "File not found: /Docs/notiz.txt (code: not_found)"
 
 
 @pytest.mark.parametrize(
@@ -460,7 +460,7 @@ async def test_fallback_ambiguous_is_not_found(loaded_entry: MockConfigEntry, ai
     result = await _call(loaded_entry, {"path": WELCOME})
 
     assert result["isError"] is True
-    assert result["content"][0]["text"] == f"File not found: {WELCOME}"
+    assert result["content"][0]["text"] == f"File not found: {WELCOME} (code: not_found)"
     assert not any("/items/" in str(call[1]) for call in aioclient_mock.mock_calls)
 
 
@@ -485,7 +485,7 @@ async def test_fallback_not_used_for_other_errors(loaded_entry: MockConfigEntry,
     result = await _call(loaded_entry, {"path": "/Docs/notiz.txt"})
 
     assert result["isError"] is True
-    assert result["content"][0]["text"] == "OneDrive denied access to this item"
+    assert result["content"][0]["text"] == "OneDrive denied access to this item (code: forbidden)"
     assert aioclient_mock.call_count == 1
 
 

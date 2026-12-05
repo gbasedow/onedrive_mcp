@@ -5,6 +5,18 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-05
+
+Korrekturen aus dem Live-Test von 1.2.0 (D50).
+
+### Geändert
+- Fehlermeldungen der Tools nennen am Ende den Fehlercode, z. B. `Not found in OneDrive (code: not_found)` – derselbe
+  Code wie im Audit-Log.
+
+### Behoben
+- `onedrive_request_upload_token`: Der Audit-Eintrag zu einem nicht gefundenen Ordner (`not_found`) und zu einem
+  ungültigen Bestätigungscode nennt jetzt den angefragten Ordner statt `path: null`.
+
 ## [1.2.0] - 2026-12-04
 
 Direkt-Upload in jeden Ordner, und ein Sensor zeigt, wann der Upload-Endpunkt an ist.

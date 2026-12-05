@@ -308,8 +308,7 @@ schauen; das Zugriffstoken für Claude Code nicht weitergeben.
   unverändert in OneDrive an, der Weg bis Home Assistant ist bis 20 MB getestet (Spike 1.1.0b1); über 20 MB ist nichts
   getestet. Automatisches Umbenennen, Typprüfung, Größenlimit, Einmal-Token und Ablauf verhalten sich wie beschrieben.
   Arbeitsumgebungen mit eingeschränktem Netz brauchen die HA-Adresse auf ihrer Freigabeliste (sonst meldet der Proxy
-  `CONNECT tunnel failed, response 403`, Home Assistant wird gar nicht erreicht). Bekannt (Korrektur in 1.2.1): Im
-  Audit-Log fehlt beim Fehler `not_found` von `onedrive_request_upload_token` der Pfad (`path: null`).
+  `CONNECT tunnel failed, response 403`, Home Assistant wird gar nicht erreicht).
 - **Dateiformate:** Word, Excel und andere Formate liefert `onedrive_download` nur als Metadaten mit Weblink.
 - **Ältere Elemente:** Manche ältere OneDrive-Elemente findet Microsoft über den Pfad nicht; die Tools suchen sie
   dann im übergeordneten Ordner und nehmen nur einen eindeutigen Treffer.

@@ -20,7 +20,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry, MockUser
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
 
-from custom_components.onedrive_mcp.client.graph import child_content_url, child_upload_session_url, item_url
+from custom_components.onedrive_mcp.client.graph import child_content_url, child_upload_session_url, children_url, item_url
 from custom_components.onedrive_mcp.const import (
     CONF_DIRECT_UPLOAD_MAX_MB,
     CONF_ENABLED_TOOLS,
@@ -219,8 +219,26 @@ async def test_without_confirmation_and_custom_ttl(
 async def test_destination_is_a_file(entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
     aioclient_mock.get(str(item_url("/Obsidian/a.jpg")), json={"id": "F!2", "name": "a.jpg", "file": {}})
     text = _err(await _call(entry, {"destination": "/Obsidian/a.jpg"}))
-    assert "is not a folder" in text
+    assert text == "/Obsidian/a.jpg is not a folder (code: not_a_folder)"  # D50: Code auch im Text
     assert _audit(entry)[0]["error"] == "not_a_folder"
+
+
+async def test_destination_not_found_logs_path(entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Live-Test 1.2.0: Der Audit-Eintrag zu ``not_found`` nennt den angefragten Ordner (D50, vorher ``path: null``)."""
+    aioclient_mock.get(str(item_url("/Obsidian/fehlt")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(str(children_url("/Obsidian")), status=HTTPStatus.NOT_FOUND)  # Rückfall D22 findet auch nichts
+    text = _err(await _call(entry, {"destination": "/Obsidian/fehlt"}))
+    assert text.endswith("(code: not_found)")
+    record = _audit(entry)[0]
+    assert (record["outcome"], record["error"], record["path"]) == ("error", "not_found", "/Obsidian/fehlt")
+
+
+async def test_invalid_code_logs_path(entry: MockConfigEntry) -> None:
+    """Auch ein ungültiger Bestätigungscode wird mit dem Ordner protokolliert (D50)."""
+    text = _err(await _call(entry, {"destination": "/Obsidian/Attachments", "confirm_token": "kaputt"}))
+    assert text.endswith("(code: confirm_token_invalid)")
+    record = _audit(entry)[0]
+    assert (record["error"], record["path"]) == ("confirm_token_invalid", "/Obsidian/Attachments")
 
 
 async def test_preview_names_real_path(entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:

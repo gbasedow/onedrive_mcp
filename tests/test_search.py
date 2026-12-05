@@ -118,7 +118,7 @@ async def test_search_folder_not_found(loaded_entry: MockConfigEntry, aioclient_
     result = await _call(loaded_entry, {"query": "x", "path": "/gibts-nicht"})
 
     assert result["isError"] is True
-    assert result["content"][0]["text"] == "Folder not found: /gibts-nicht"
+    assert result["content"][0]["text"] == "Folder not found: /gibts-nicht (code: not_found)"
 
 
 @pytest.mark.parametrize(

@@ -55,7 +55,8 @@ verhindert der Config-Flow nicht (je Eintrag eigener Endpunkt), sie sind aber ni
 platz, letzten Sync) oder rein als Service/MCP-Server ohne Entities laufen?
 **Vorschlag:** Keine Entities in v1 – reiner MCP-Server-Dienst, `integration_type:
 "service"` passt dazu (siehe `manifest.json`).
-**Status:** entschieden (D36, M6): keine Entities in v1.
+**Status:** entschieden (D36, M6): keine Entities in v1. Seit 1.2.0 (D49) gibt es eine einzige Entity, den
+Binärsensor „Upload-Endpunkt aktiv“ (Diagnose); weitere Sensoren sind nicht geplant.
 
 ## 7. Suchverhalten (`onedrive_search`)
 **Frage:** Graph-Suche (`/me/drive/root/search(q='...')`) ist global über das ganze
@@ -105,3 +106,5 @@ Integration über Nabu Casa? Gibt es eine Größengrenze (Nabu Casa oder Proxy)?
 1.1.0b1 mit Testdateien verschiedener Größe (z. B. 100 KB, 2 MB, 10 MB, 20 MB) und SHA-256-Vergleich.
 **Status:** geklärt (2026-12-04, D47): Stufe 1 ergab 401, Stufe 2 übertrug 100 KB, 2 MB, 10 MB und 20 MB mit
 identischem SHA-256. Die Domain-Freigabe wirkte erst in einem neuen Chat. Größen über 20 MB sind nicht getestet.
+Live-Test 1.2.0 (2026-12-05, Nachtrag zu D48/D49): Upload bis nach OneDrive mit 3,2 MB und 7 MB (Upload-Session)
+unversehrt; in Claude Code im Web muss der Host in die erlaubten Hosts der Umgebung (sonst `CONNECT 403` vom Proxy).
