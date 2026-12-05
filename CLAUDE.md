@@ -47,8 +47,9 @@ Releases 1.0.0 und 1.1.0 sind veröffentlicht. **M8 (Direkt-Upload, 1.1.0/1.2.0)
   404 ohne offenes Token, IP-Sperre bei falschem Token, Upload über die Ordner-ID mit `conflictBehavior=rename`).
 - 1.2.0 (D49): keine Basisordner mehr; `binary_sensor.py` („Upload-Endpunkt aktiv“, an solange ein Token offen ist,
   Zeitgeber für den Ablauf). Die Probe aus 1.1.0b1 ist entfernt.
-Nächster Schritt: Release 1.2.0 durch den Nutzer, danach Live-Test aus der Arbeitsumgebung
-(`docs/START-PROMPT-SITZUNG-M8-LIVETEST.md`).
+Release 1.2.0 ist veröffentlicht und live getestet (2026-12-05, Nachtrag zu D48/D49): alle Testfälle wie erwartet.
+Nächster Schritt: 1.2.1 – im Audit-Log fehlt beim `not_found` von `onedrive_request_upload_token` der Pfad
+(`two_step.py` liest nur `params["path"]`, das Tool übergibt `destination`).
 
 ## 3. Arbeitsregeln
 

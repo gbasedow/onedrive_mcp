@@ -457,3 +457,26 @@ Wunsch des Nutzers vor dem Live-Test (2026-12-04), Abstimmung per Formular.
   Ausstellen, Einlösen und Verwerfen an angemeldete Beobachter; den Ablauf erkennt der Sensor über einen Zeitgeber auf
   das nächste Token-Ende. Kein eigener Schalter im Dialog: Der Tool-Schalter schaltet den Endpunkt bereits ab.
 - **Version:** 1.2.0 (geändertes Verhalten und neue Entität).
+
+**Nachtrag zu D48/D49 – Live-Test 1.2.0 (2026-12-05):** Aus der Arbeitsumgebung (Claude Code im Web) über Nabu Casa,
+Optionen: Token 2 Minuten, 20 MB, Bestätigungscode für alle Tools. Alle 14 Testfälle wie erwartet:
+- Tool: `not_found` (fehlender Ordner) und `not_a_folder` (Datei als Ziel); Vorschau für `/` und `/Dokumente` ohne
+  Basisordner-Fehler; eine Vorschau öffnet den Endpunkt nicht (Sensor bleibt `off`).
+- Endpunkt: 201 mit `renamed` false bzw. true (`Foto Test 1.jpg`, `requested_name` `Foto Test.jpg`); prozentkodierter
+  Name kommt als `Prüfbericht M8.pdf` an; 415 `type_not_allowed` (Endung `.exe`, Token bleibt gültig), 415
+  `type_mismatch` (Text als `.jpg`, Token danach verbraucht), 413 `too_large` (21 MB, nach 0,5 s ohne Lesen des Bodys,
+  Token bleibt gültig); benutztes, abgelaufenes, erfundenes und falsches Token je 404 `404: Not Found`. Ein falsches
+  Token bei offenem Token löste keine IP-Sperre aus (Grenze nicht ausgereizt).
+- Unversehrtheit: JPEG 3,2 MB (einfacher Upload) und PNG 7 MB (Upload-Session) mit identischem SHA-256 per
+  `onedrive_download` zurückgelesen. Dauer: 3,2 MB in 2,7–3,3 s, 7 MB in 6,6 s, Abweisungen in 0,5–0,6 s.
+- Sensor: `on` mit `open_tokens` 1 und `active_until` = Ausgabe + 2 Minuten (UTC); `off` sofort nach dem Upload und
+  ohne weitere Anfrage genau zum Ablauf.
+- Audit-Log: `confirmed_by_code` je Token, `upload_endpoint` mit `size` (und `renamed_by_onedrive`), Fehlercodes,
+  genau ein `rejected`/`invalid_upload_token`; kein Token, keine Inhalte.
+- **Bekannter Fehler (Korrektur in 1.2.1):** Der Audit-Eintrag zu `not_found` von `onedrive_request_upload_token` hat
+  `path: null`. Ursache: Das Tool übergibt `run_two_step` den Ordner als `destination`, der Zweig für Graph-Fehler in
+  `two_step.py` liest nur `params["path"]`. Vorschlag: dort auf `destination` zurückfallen und einen Test für den
+  Audit-Eintrag ergänzen. Nur das Protokoll ist betroffen.
+- **Netz der Arbeitsumgebung:** Der erste Upload scheiterte am Proxy der Arbeitsumgebung (`CONNECT tunnel failed,
+  response 403`, Home Assistant nicht erreicht); erst nachdem der Nabu-Casa-Host in die erlaubten Hosts der Umgebung
+  aufgenommen war, ging er durch (wie in D47 für den Chat).
