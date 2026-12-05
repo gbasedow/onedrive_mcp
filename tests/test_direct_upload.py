@@ -1,4 +1,4 @@
-"""Direkt-Upload (M8, D46, D48, D49): ``onedrive_request_upload_token`` und der Upload-Endpunkt in Home Assistant.
+"""Direkt-Upload (M8, D46, D48, D49): ``onedrive_upload_local_file`` und der Upload-Endpunkt in Home Assistant.
 
 Der Endpunkt läuft mit echter Sperrschwelle der IP-Sperre (wie ``test_auth_ban``): Fehlversuche mit falschem Token
 zählen nur, solange ein Token offen ist.
@@ -41,7 +41,7 @@ from custom_components.onedrive_mcp.upload_http import NOT_FOUND_TEXT, upload_pa
 from .conftest import rpc
 
 THRESHOLD = 3
-TOOL = "onedrive_request_upload_token"
+TOOL = "onedrive_upload_local_file"
 FOLDER_ID = "ABC123!101"
 FOLDER = {
     "id": FOLDER_ID,
@@ -138,7 +138,7 @@ def _err(result: dict[str, Any]) -> str:
     return text
 
 
-# --------------------------------------------------------------------------- onedrive_request_upload_token
+# --------------------------------------------------------------------------- onedrive_upload_local_file
 
 
 async def test_tool_is_off_by_default(hass: HomeAssistant, loaded_entry: MockConfigEntry) -> None:

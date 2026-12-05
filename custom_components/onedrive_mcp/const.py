@@ -80,10 +80,10 @@ CONF_CONFIRM_TTL_MIN: Final = "confirm_ttl_minutes"
 DEFAULT_CONFIRM_TTL_MIN: Final = 5
 CONFIRM_TTL_MIN_MIN: Final = 1
 CONFIRM_TTL_MAX_MIN: Final = 30
-# Fehlende Zwischenordner bei onedrive_create_folder/onedrive_upload anlegen (D25); Voreinstellung an.
+# Fehlende Zwischenordner bei onedrive_create_folder/onedrive_write_file anlegen (D25); Voreinstellung an.
 CONF_CREATE_MISSING_FOLDERS: Final = "create_missing_folders"
 DEFAULT_CREATE_MISSING_FOLDERS: Final = True
-# Größte Datei für onedrive_upload (D23): Standard 10 MB, einstellbar 1–50 MB.
+# Größte Datei für onedrive_write_file (D23): Standard 10 MB, einstellbar 1–50 MB.
 CONF_MAX_UPLOAD_MB: Final = "max_upload_mb"
 DEFAULT_MAX_UPLOAD_MB: Final = 10
 # Tageslimit für onedrive_delete (D32): Elemente je lokalem Kalendertag; 0 = ohne Limit (Standard).

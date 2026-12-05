@@ -78,7 +78,7 @@ from .const import (
 )
 from .file_types import GROUPS, allowed_groups
 from .limits import delete_limit
-from .mcp.registry import CONFIRMABLE_TOOLS, TOOL_NAMES, TOOL_SPECS, enabled_tool_names
+from .mcp.registry import CONFIRMABLE_TOOLS, TOOL_NAMES, TOOL_SPECS, current_tool_names, enabled_tool_names
 from .mcp.tools.direct_upload import upload_token_ttl_minutes
 
 _LOGGER = logging.getLogger(__name__)
@@ -297,7 +297,7 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             CONF_MAX_UPLOAD_MB: entry.options.get(CONF_MAX_UPLOAD_MB, DEFAULT_MAX_UPLOAD_MB),
             CONF_CREATE_MISSING_FOLDERS: entry.options.get(CONF_CREATE_MISSING_FOLDERS, DEFAULT_CREATE_MISSING_FOLDERS),
             CONF_CONFIRM_TTL_MIN: entry.options.get(CONF_CONFIRM_TTL_MIN, DEFAULT_CONFIRM_TTL_MIN),
-            CONF_TOOLS_WITHOUT_CONFIRMATION: list(entry.options.get(CONF_TOOLS_WITHOUT_CONFIRMATION, [])),
+            CONF_TOOLS_WITHOUT_CONFIRMATION: _skipped_tools(entry.options),
             CONF_MAX_DELETE_PER_DAY: delete_limit(entry.options),
             CONF_UPLOAD_TOKEN_TTL_MIN: upload_token_ttl_minutes(entry.options),
             CONF_DIRECT_UPLOAD_MAX_MB: entry.options.get(CONF_DIRECT_UPLOAD_MAX_MB, DEFAULT_DIRECT_UPLOAD_MAX_MB),
@@ -374,3 +374,11 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
                 user=new_user,
                 previous_user=previous if isinstance(previous, str) else None,
             )
+
+
+def _skipped_tools(options: Mapping[str, Any]) -> list[str]:
+    """Gespeicherte Tools ohne Bestätigungscode, alte Namen umbenannter Tools ersetzt (D52)."""
+    chosen = options.get(CONF_TOOLS_WITHOUT_CONFIRMATION)
+    if not isinstance(chosen, list):
+        return []
+    return [name for name in current_tool_names(chosen) if name in CONFIRMABLE_TOOLS]

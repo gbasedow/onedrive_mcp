@@ -51,7 +51,7 @@ from .download import limit_mb
 from .two_step import TOKEN_SCHEMA, TWO_STEP, Plan, id_url, run_two_step, summary_with_path
 
 CREATE_FOLDER: Final = "onedrive_create_folder"
-UPLOAD: Final = "onedrive_upload"
+UPLOAD: Final = "onedrive_write_file"
 MOVE: Final = "onedrive_move"
 RENAME: Final = "onedrive_rename"
 
@@ -150,7 +150,7 @@ def _build_create_folder(context: ToolContext) -> Tool:
     )
 
 
-# --------------------------------------------------------------------------- onedrive_upload
+# --------------------------------------------------------------------------- onedrive_write_file
 
 
 def _content(arguments: dict[str, Any], max_bytes: int) -> bytes:
@@ -180,13 +180,13 @@ UPLOAD_TITLE: Final = "Write a text file to OneDrive"
 UPLOAD_DESCRIPTION: Final = (
     "Write a file to a path in OneDrive, mainly text you compose yourself (notes, Markdown, CSV): pass it as text "
     "(stored as UTF-8). A file that already exists in your working environment (photo, scan, PDF, Office or OpenDocument "
-    "file, text file) goes through onedrive_request_upload_token instead, if that tool is available: never encode such a "
+    "file, text file) goes through onedrive_upload_local_file instead, if that tool is available: never encode such a "
     "file as Base64. base64 is only the fallback for other formats, or to replace an existing file. An existing file is "
     "only replaced with overwrite=true (its old version stays in the OneDrive version history). Missing parent folders are "
     f"created if enabled. {TWO_STEP}"
 )
 USE_DIRECT_UPLOAD_MESSAGE: Final = (
-    "Files of this type go through onedrive_request_upload_token: request an upload address and send the file from your "
+    "Files of this type go through onedrive_upload_local_file: request an upload address and send the file from your "
     "working environment, never as Base64 through the chat"
 )
 
@@ -268,7 +268,7 @@ def _build_upload(context: ToolContext) -> Tool:
                 "base64": {
                     "type": "string",
                     "description": (
-                        "File content as Base64, only for formats onedrive_request_upload_token does not accept or to "
+                        "File content as Base64, only for formats onedrive_upload_local_file does not accept or to "
                         "replace a file. Use either text or base64."
                     ),
                 },

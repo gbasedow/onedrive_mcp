@@ -33,10 +33,10 @@ from custom_components.onedrive_mcp.mcp.registry import TOOL_NAMES
 from .conftest import MakeToken, bearer, rpc
 
 READ_TOOLS = ["onedrive_list", "onedrive_search", "onedrive_download", "onedrive_get_audit_log"]
-ORGANIZE_TOOLS = ["onedrive_create_folder", "onedrive_upload", "onedrive_move", "onedrive_rename"]
+ORGANIZE_TOOLS = ["onedrive_create_folder", "onedrive_write_file", "onedrive_move", "onedrive_rename"]
 DELETE_TOOLS = ["onedrive_delete"]
 RESTORE_TOOLS = ["onedrive_restore"]  # ORGANIZE, im Katalog nach onedrive_delete (M7)
-DIRECT_UPLOAD_TOOLS = ["onedrive_request_upload_token"]  # ORGANIZE, zuletzt im Katalog (M8)
+DIRECT_UPLOAD_TOOLS = ["onedrive_upload_local_file"]  # ORGANIZE, zuletzt im Katalog (M8)
 ALL_TOOLS = READ_TOOLS + ORGANIZE_TOOLS + DELETE_TOOLS + RESTORE_TOOLS + DIRECT_UPLOAD_TOOLS
 
 
@@ -254,3 +254,16 @@ async def test_organize_tools_can_be_switched_on(
         assert tools[name]["annotations"]["readOnlyHint"] is False
         assert tools[name]["annotations"]["destructiveHint"] is False
         assert "confirm_token" in tools[name]["inputSchema"]["properties"]
+
+
+async def test_old_tool_names_still_apply(hass: HomeAssistant, loaded_entry: MockConfigEntry, mcp_user: MockUser) -> None:
+    """D52: gespeicherte alte Namen der Upload-Tools gelten unter dem neuen Namen; Speichern schreibt die neuen."""
+    old = {
+        CONF_ENABLED_TOOLS: [*READ_TOOLS, "onedrive_upload", "onedrive_request_upload_token"],
+        CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_upload", "onedrive_request_upload_token"],
+    }
+    hass.config_entries.async_update_entry(loaded_entry, options=old)
+    result = await _open(hass, loaded_entry)
+    suggested = _suggested(result)
+    assert suggested[CONF_ENABLED_TOOLS] == sorted([*READ_TOOLS, "onedrive_write_file", "onedrive_upload_local_file"])
+    assert suggested[CONF_TOOLS_WITHOUT_CONFIRMATION] == ["onedrive_write_file", "onedrive_upload_local_file"]

@@ -84,9 +84,9 @@ async def test_initialize_echoes_supported_version(version: str) -> None:
 @pytest.mark.parametrize(
     ("names", "with_upload_hint"),
     [
-        (["onedrive_upload", "onedrive_request_upload_token", "t_echo"], True),
-        (["onedrive_upload"], False),  # nichts zu wählen
-        (["onedrive_request_upload_token"], False),
+        (["onedrive_write_file", "onedrive_upload_local_file", "t_echo"], True),
+        (["onedrive_write_file"], False),  # nichts zu wählen
+        (["onedrive_upload_local_file"], False),
         ([], False),
     ],
 )
@@ -97,7 +97,7 @@ async def test_initialize_upload_hint_only_with_both_tools(names: list[str], wit
     instructions = outcome.body["result"]["instructions"]
     assert instructions.startswith(SERVER_INSTRUCTIONS)
     assert (UPLOAD_INSTRUCTIONS in instructions) is with_upload_hint
-    assert "onedrive_request_upload_token" in UPLOAD_INSTRUCTIONS
+    assert "onedrive_upload_local_file" in UPLOAD_INSTRUCTIONS
 
 
 @pytest.mark.parametrize("version", ["1999-01-01", None, 5])

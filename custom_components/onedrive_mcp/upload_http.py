@@ -1,7 +1,7 @@
 """Upload-Endpunkt für den Direkt-Upload (M8, D46, D48): ``POST /api/onedrive_mcp/<entry_id>/upload``.
 
 Die Arbeitsumgebung von claude.ai hat kein HA-Token; der Endpunkt prüft deshalb nicht HAs Anmeldung, sondern allein das
-Einmal-Token aus ``onedrive_request_upload_token`` (Header ``X-Upload-Token``, nie in der URL).
+Einmal-Token aus ``onedrive_upload_local_file`` (Header ``X-Upload-Token``, nie in der URL).
 
 Ablauf je Anfrage:
 
