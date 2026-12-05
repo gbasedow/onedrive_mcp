@@ -48,6 +48,7 @@ from .const import (
     CONF_CONFIRM_TTL_MIN,
     CONF_CREATE_MISSING_FOLDERS,
     CONF_DIRECT_UPLOAD_MAX_MB,
+    CONF_DIRECT_UPLOAD_TYPES,
     CONF_ENABLED_TOOLS,
     CONF_KNOWN_TOOLS,
     CONF_MAX_DELETE_PER_DAY,
@@ -75,6 +76,7 @@ from .const import (
     MIN_LIMIT_MB,
     OAUTH2_SCOPES,
 )
+from .file_types import GROUPS, allowed_groups
 from .limits import delete_limit
 from .mcp.registry import CONFIRMABLE_TOOLS, TOOL_NAMES, TOOL_SPECS, enabled_tool_names
 from .mcp.tools.direct_upload import upload_token_ttl_minutes
@@ -255,6 +257,12 @@ def _options_schema(users: list[tuple[str, str]]) -> probatio.Schema:
             # M8 (D46, D49): Direkt-Upload – Gültigkeit des Tokens, größte Datei.
             probatio.Required(CONF_UPLOAD_TOKEN_TTL_MIN): _number(CONFIRM_TTL_MIN_MIN, CONFIRM_TTL_MAX_MIN, "min"),
             probatio.Required(CONF_DIRECT_UPLOAD_MAX_MB): _number(MIN_LIMIT_MB, MAX_FILE_MB, "MB"),
+            # D51: Gruppen von Dateiarten für den Direkt-Upload.
+            probatio.Optional(CONF_DIRECT_UPLOAD_TYPES): SelectSelector(
+                SelectSelectorConfig(
+                    options=list(GROUPS), multiple=True, mode=SelectSelectorMode.LIST, translation_key=CONF_DIRECT_UPLOAD_TYPES
+                )
+            ),
         }
     )
 
@@ -262,7 +270,7 @@ def _options_schema(users: list[tuple[str, str]]) -> probatio.Schema:
 class OneDriveMcpOptionsFlow(OptionsFlow):
     """Konfigurationsdialog (D17, D20, D21, D23–D27, D32, D46): Tool-Schalter, Aufbewahrung, Größenlimits, erlaubter
     Benutzer, Upload-Grenze, Zwischenordner, Gültigkeit und Ausnahmen des Bestätigungscodes, Tageslimit fürs Löschen,
-    Direkt-Upload (Gültigkeit des Tokens, größte Datei).
+    Direkt-Upload (Gültigkeit des Tokens, größte Datei, erlaubte Dateiarten, D51).
 
     Zeigt außerdem Verbindungs-URL und Claude-Code-Befehl. Alle Einstellungen wirken ohne Neuladen: Tools, Limits und
     Aufbewahrung werden je Aufruf gelesen, der erlaubte Benutzer je Anfrage aus den Entry-Daten.
@@ -293,6 +301,7 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             CONF_MAX_DELETE_PER_DAY: delete_limit(entry.options),
             CONF_UPLOAD_TOKEN_TTL_MIN: upload_token_ttl_minutes(entry.options),
             CONF_DIRECT_UPLOAD_MAX_MB: entry.options.get(CONF_DIRECT_UPLOAD_MAX_MB, DEFAULT_DIRECT_UPLOAD_MAX_MB),
+            CONF_DIRECT_UPLOAD_TYPES: list(allowed_groups(entry.options)),
         }
         url = connection_url(self.hass, entry.entry_id)
         return self.async_show_form(
@@ -329,6 +338,9 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
         skipped = user_input.get(CONF_TOOLS_WITHOUT_CONFIRMATION) or []
         if not isinstance(skipped, list) or not set(skipped) <= set(CONFIRMABLE_TOOLS):
             errors[CONF_TOOLS_WITHOUT_CONFIRMATION] = "invalid_tools"
+        upload_types = user_input.get(CONF_DIRECT_UPLOAD_TYPES) or []
+        if not isinstance(upload_types, list) or not set(upload_types) <= set(GROUPS):
+            errors[CONF_DIRECT_UPLOAD_TYPES] = "invalid_value"
         create_missing = user_input.get(CONF_CREATE_MISSING_FOLDERS)
         if not isinstance(create_missing, bool):
             errors[CONF_CREATE_MISSING_FOLDERS] = "invalid_value"
@@ -340,6 +352,7 @@ class OneDriveMcpOptionsFlow(OptionsFlow):
             CONF_KNOWN_TOOLS: [spec.name for spec in TOOL_SPECS],
             CONF_TOOLS_WITHOUT_CONFIRMATION: [name for name in CONFIRMABLE_TOOLS if name in set(skipped)],
             CONF_CREATE_MISSING_FOLDERS: create_missing,
+            CONF_DIRECT_UPLOAD_TYPES: [group for group in GROUPS if group in set(upload_types)],
             **numbers,
         }
         return options, {}

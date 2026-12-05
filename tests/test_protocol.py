@@ -14,7 +14,9 @@ from custom_components.onedrive_mcp.mcp.protocol import (
     LATEST_PROTOCOL_VERSION,
     METHOD_NOT_FOUND,
     PARSE_ERROR,
+    SERVER_INSTRUCTIONS,
     SUPPORTED_PROTOCOL_VERSIONS,
+    UPLOAD_INSTRUCTIONS,
     McpServer,
     MessageKind,
     Outcome,
@@ -77,6 +79,25 @@ async def test_initialize_echoes_supported_version(version: str) -> None:
     assert result["capabilities"] == {"tools": {"listChanged": False}}
     assert result["serverInfo"] == {"name": "srv", "version": "1.2.3"}
     assert "untrusted" in result["instructions"]
+
+
+@pytest.mark.parametrize(
+    ("names", "with_upload_hint"),
+    [
+        (["onedrive_upload", "onedrive_request_upload_token", "t_echo"], True),
+        (["onedrive_upload"], False),  # nichts zu wählen
+        (["onedrive_request_upload_token"], False),
+        ([], False),
+    ],
+)
+async def test_initialize_upload_hint_only_with_both_tools(names: list[str], with_upload_hint: bool) -> None:
+    """D51: Der Hinweis zur Wahl des Upload-Tools steht nur in den Anweisungen, wenn beide Tools eingeschaltet sind."""
+    outcome = await _server(*(_tool(name, _echo) for name in names)).handle_message(_req("initialize", {}))
+    assert outcome.body is not None
+    instructions = outcome.body["result"]["instructions"]
+    assert instructions.startswith(SERVER_INSTRUCTIONS)
+    assert (UPLOAD_INSTRUCTIONS in instructions) is with_upload_hint
+    assert "onedrive_request_upload_token" in UPLOAD_INSTRUCTIONS
 
 
 @pytest.mark.parametrize("version", ["1999-01-01", None, 5])

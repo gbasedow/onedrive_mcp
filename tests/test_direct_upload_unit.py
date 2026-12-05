@@ -1,4 +1,7 @@
-"""Direkt-Upload (M8, D46, D48) ohne Home Assistant: Einmal-Tokens, Dateityp, Dateiname, Basisordner, Graph-Adressen."""
+"""Direkt-Upload (M8, D46, D48) ohne Home Assistant: Einmal-Tokens, Dateiname, Gültigkeit, Graph-Adressen.
+
+Dateiarten: ``test_file_types.py`` (D51).
+"""
 
 from __future__ import annotations
 
@@ -12,16 +15,10 @@ from custom_components.onedrive_mcp.client.graph import (
     describe_request,
 )
 from custom_components.onedrive_mcp.const import CONF_UPLOAD_TOKEN_TTL_MIN, MAX_PENDING_UPLOAD_TOKENS
-from custom_components.onedrive_mcp.direct_upload import UploadTokens, detect_type, extension_type
+from custom_components.onedrive_mcp.direct_upload import UploadTokens
+from custom_components.onedrive_mcp.file_types import DEFAULT_GROUPS, GROUP_IMAGES
 from custom_components.onedrive_mcp.mcp.tools.direct_upload import upload_token_ttl_minutes
 from custom_components.onedrive_mcp.upload_http import UploadError, parse_filename
-
-JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + b"\x00" * 20
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 20
-GIF = b"GIF89a" + b"\x00" * 20
-WEBP = b"RIFF\x10\x00\x00\x00WEBPVP8 " + b"\x00" * 20
-HEIC = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00" + b"\x00" * 20
-PDF = b"%PDF-1.7\n" + b"\x00" * 20
 
 
 class _Clock:
@@ -123,51 +120,14 @@ def test_tokens_differ() -> None:
     assert len({tokens.issue(destination="/A", folder_id="F!1", user=None, ttl_s=60) for _ in range(5)}) == 5
 
 
-# --------------------------------------------------------------------------- Dateityp
-
-
-@pytest.mark.parametrize(("data", "kind"), [(JPEG, "jpeg"), (PNG, "png"), (GIF, "gif"), (WEBP, "webp"), (HEIC, "heic"), (PDF, "pdf")])
-def test_detect_type(data: bytes, kind: str) -> None:
-    assert detect_type(data) == kind
-
-
-@pytest.mark.parametrize(
-    "data",
-    [
-        b"",
-        b"MZ\x90\x00" + b"\x00" * 20,  # Windows-Programm
-        b"PK\x03\x04" + b"\x00" * 20,  # ZIP
-        b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00" + b"\x00" * 20,  # AVIF ist kein HEIC
-        b"RIFF\x10\x00\x00\x00WAVEfmt " + b"\x00" * 20,  # WAV, nicht WebP
-        b"GIF88a" + b"\x00" * 20,
-        b"%PDF",
-        b"<html>",
-    ],
-)
-def test_detect_type_rejects(data: bytes) -> None:
-    assert detect_type(data) is None
-
-
-EXTENSIONS = [("a.jpg", "jpeg"), ("a.JPEG", "jpeg"), ("b.png", "png"), ("c.gif", "gif"), ("d.webp", "webp")]
-EXTENSIONS += [("e.heic", "heic"), ("e.HEIF", "heic"), ("f.pdf", "pdf"), ("x.y.pdf", "pdf")]
-
-
-@pytest.mark.parametrize(("name", "kind"), EXTENSIONS)
-def test_extension_type(name: str, kind: str) -> None:
-    assert extension_type(name) == kind
-
-
-@pytest.mark.parametrize("name", ["a.exe", "a", ".jpg", "a.jpg.exe", "a.svg", "a.html", "a."])
-def test_extension_type_rejects(name: str) -> None:
-    assert extension_type(name) is None
-
-
 # --------------------------------------------------------------------------- Dateiname aus dem Header
 
 
 def test_parse_filename_percent_encoded_utf8() -> None:
-    assert parse_filename("Beleg%20M%C3%BCller.jpg") == ("Beleg Müller.jpg", "jpeg")
-    assert parse_filename("  scan.pdf ") == ("scan.pdf", "pdf")
+    assert parse_filename("Beleg%20M%C3%BCller.jpg", DEFAULT_GROUPS) == ("Beleg Müller.jpg", "jpeg")
+    assert parse_filename("  scan.pdf ", DEFAULT_GROUPS) == ("scan.pdf", "pdf")
+    assert parse_filename("Bericht.DOCX", DEFAULT_GROUPS) == ("Bericht.DOCX", "docx")
+    assert parse_filename("notiz.md", DEFAULT_GROUPS) == ("notiz.md", "text")
 
 
 @pytest.mark.parametrize(
@@ -186,17 +146,32 @@ def test_parse_filename_percent_encoded_utf8() -> None:
         ("x" * 5000, HTTPStatus.BAD_REQUEST, "invalid_filename"),
         ("a.exe", HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "type_not_allowed"),
         ("notiz", HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "type_not_allowed"),
+        ("alt.doc", HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "type_not_allowed"),  # D51: alte Office-Formate nie
+        ("makro.docm", HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "type_not_allowed"),
+        ("bild.svg", HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "type_not_allowed"),
+        ("archiv.zip", HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "type_not_allowed"),
+        ("video.mp4", HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "type_not_allowed"),  # Audio/Video standardmäßig aus
     ],
 )
 def test_parse_filename_rejects(raw: str | None, status: HTTPStatus, code: str) -> None:
     with pytest.raises(UploadError) as err:
-        parse_filename(raw)
+        parse_filename(raw, DEFAULT_GROUPS)
     assert (err.value.status, err.value.code) == (status, code)
+
+
+def test_parse_filename_only_enabled_groups() -> None:
+    """Eine bekannte, aber abgeschaltete Art ist nicht erlaubt; die Meldung nennt nur die erlaubten Endungen (D51)."""
+    assert parse_filename("a.jpg", (GROUP_IMAGES,)) == ("a.jpg", "jpeg")
+    with pytest.raises(UploadError) as err:
+        parse_filename("a.pdf", (GROUP_IMAGES,))
+    assert err.value.code == "type_not_allowed"
+    assert "jpg" in err.value.message
+    assert "pdf" not in err.value.message
 
 
 def test_parse_filename_longest_allowed() -> None:
     name = "x" * 251 + ".jpg"  # 255 Zeichen
-    assert parse_filename(name) == (name, "jpeg")
+    assert parse_filename(name, DEFAULT_GROUPS) == (name, "jpeg")
 
 
 # --------------------------------------------------------------------------- Gültigkeit

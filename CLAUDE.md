@@ -16,8 +16,8 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 ## 2. Herkunft und Stand
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
-`docs/DECISIONS.md` (D1–D49), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **1.2.1** (Korrekturen aus dem Live-Test, D50; davor 1.2.0 mit M8 Direkt-Upload, D46–D49) auf Basis von **1.0.0** – M7 umgesetzt und live getestet (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
+`docs/DECISIONS.md` (D1–D51), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
+Architektur siehe `SPEC.md`. Aktueller Stand: **1.3.0** (Direkt-Upload für viele Dateiarten, D51; davor 1.2.1 mit D50 und 1.2.0 mit M8 Direkt-Upload, D46–D49) auf Basis von **1.0.0** – M7 umgesetzt und live getestet (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
 0.4.0 mit D30–D33 und 0.3.1 mit Korrekturen D26a, D27a, D28, D29):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
@@ -49,7 +49,11 @@ Releases 1.0.0 und 1.1.0 sind veröffentlicht. **M8 (Direkt-Upload, 1.1.0/1.2.0)
   Zeitgeber für den Ablauf). Die Probe aus 1.1.0b1 ist entfernt.
 Release 1.2.0 ist veröffentlicht und live getestet (2026-12-05, Nachtrag zu D48/D49): alle Testfälle wie erwartet.
 1.2.1 (D50): Pfad im Audit-Log bei `not_found`/ungültigem Code von `onedrive_request_upload_token`; Fehlermeldungen
-der Tools nennen den Code (`… (code: not_found)`). Nächster Schritt: Release 1.2.1 durch den Nutzer.
+der Tools nennen den Code (`… (code: not_found)`).
+1.3.0 (D51): `file_types.py` (Gruppen Bilder/PDF/Office/OpenDocument/Text/Audio-Video, Option `direct_upload_types`,
+Makros → `macros_not_allowed`); Titel „Upload a local file“/„Write a text file“, Server-Anweisungen zur Tool-Wahl,
+`onedrive_upload` lehnt Base64 für Direkt-Upload-Arten ab (`use_direct_upload`, außer `overwrite`). Nächster Schritt:
+Release 1.3.0 durch den Nutzer, dann Live-Test der neuen Arten (DOCX, XLSX, MD, CSV).
 
 ## 3. Arbeitsregeln
 

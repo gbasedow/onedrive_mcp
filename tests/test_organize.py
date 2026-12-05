@@ -16,6 +16,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from custom_components.onedrive_mcp.client.graph import children_url, content_upload_url, item_url, upload_session_url
 from custom_components.onedrive_mcp.const import (
     CONF_CREATE_MISSING_FOLDERS,
+    CONF_DIRECT_UPLOAD_TYPES,
     CONF_ENABLED_TOOLS,
     CONF_MAX_UPLOAD_MB,
     CONF_TOOLS_WITHOUT_CONFIRMATION,
@@ -259,22 +260,22 @@ async def test_code_is_bound_to_content(loaded_entry: MockConfigEntry, aioclient
 
 
 async def test_upload_creates_missing_folders(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
-    aioclient_mock.get(str(item_url("/P/2027/b.pdf")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(str(item_url("/P/2027/b.bin")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.get(str(item_url("/P")), json={"id": "P", "name": "P", "folder": {}})
     aioclient_mock.get(str(item_url("/P/2027")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.post(str(children_url("/P")), status=HTTPStatus.CREATED, json={"id": "Y", "name": "2027", "folder": {}})
-    aioclient_mock.put(str(content_upload_url("/P/2027/b.pdf")), status=HTTPStatus.CREATED, json={**FILE, "name": "b.pdf"})
-    data = base64.b64encode(b"%PDF-1.4 test").decode()
+    aioclient_mock.put(str(content_upload_url("/P/2027/b.bin")), status=HTTPStatus.CREATED, json={**FILE, "name": "b.bin"})
+    data = base64.b64encode(b"\x00\x01binary").decode()  # keine Art des Direkt-Uploads (D51)
 
-    preview = _ok(await _call(loaded_entry, "onedrive_upload", {"path": "/P/2027/b.pdf", "base64": data}))
+    preview = _ok(await _call(loaded_entry, "onedrive_upload", {"path": "/P/2027/b.bin", "base64": data}))
     assert preview["preview"]["creates_folders"] == ["/P/2027"]
     payload = _ok(
-        await _call(loaded_entry, "onedrive_upload", {"path": "/P/2027/b.pdf", "base64": data, "confirm_token": preview["confirm_token"]})
+        await _call(loaded_entry, "onedrive_upload", {"path": "/P/2027/b.bin", "base64": data, "confirm_token": preview["confirm_token"]})
     )
 
     assert payload["created_folders"] == ["/P/2027"]
     assert [write[0] for write in _writes(aioclient_mock)] == ["POST", "PUT"]
-    assert _writes(aioclient_mock)[1][2] == b"%PDF-1.4 test"
+    assert _writes(aioclient_mock)[1][2] == b"\x00\x01binary"
 
 
 async def test_upload_missing_folder_when_option_off(
@@ -684,3 +685,61 @@ async def test_upload_audit_new_file_not_replaced(loaded_entry: MockConfigEntry,
     _ok(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/b.txt", "text": "neu"}))
 
     assert "replaced" not in _audit(loaded_entry)[0]
+
+
+# --------------------------------------------------------------------------- onedrive_upload vs. Direkt-Upload (D51)
+
+JPEG_B64 = base64.b64encode(b"\xff\xd8\xff\xe0 jpeg").decode()
+
+
+@pytest.mark.parametrize("path", ["/Fotos/a.jpg", "/Docs/Bericht.DOCX", "/Docs/b.pdf", "/Docs/c.ods"])
+async def test_upload_base64_redirects_to_direct_upload(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, path: str
+) -> None:
+    """Base64 für eine Art, die der Direkt-Upload annimmt: abgelehnt mit Hinweis, noch vor jedem Graph-Aufruf."""
+    text = _err(await _call(loaded_entry, "onedrive_upload", {"path": path, "base64": JPEG_B64}))
+
+    assert "onedrive_request_upload_token" in text
+    assert text.endswith("(code: use_direct_upload)")
+    assert aioclient_mock.call_count == 0
+    record = _audit(loaded_entry)[0]
+    assert (record["error"], record["path"]) == ("use_direct_upload", path)
+
+
+async def test_upload_base64_allowed_when_replacing(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Ersetzen kann nur onedrive_upload (der Direkt-Upload überschreibt nie)."""
+    aioclient_mock.get(str(item_url("/Fotos/a.jpg")), json={**FILE, "name": "a.jpg"})
+    aioclient_mock.get(str(item_url("/Fotos")), json=FOLDER)
+    preview = _ok(await _call(loaded_entry, "onedrive_upload", {"path": "/Fotos/a.jpg", "base64": JPEG_B64, "overwrite": True}))
+    assert preview["preview"]["replaces"]["name"] == "a.jpg"
+
+
+@pytest.mark.parametrize(
+    ("options", "path"),
+    [
+        ({CONF_ENABLED_TOOLS: sorted(TOOL_NAMES - {"onedrive_request_upload_token"})}, "/Fotos/a.jpg"),  # Tool aus
+        ({CONF_DIRECT_UPLOAD_TYPES: ["pdf"]}, "/Fotos/a.jpg"),  # Gruppe abgeschaltet
+        ({}, "/Notizen/a.md"),  # Text: dafür gibt es den Parameter text
+        ({}, "/Archiv/a.zip"),  # nimmt der Direkt-Upload nicht an
+        ({CONF_DIRECT_UPLOAD_TYPES: "kaputt"}, "/Archiv/a.mp4"),  # unbrauchbare Option: Standard ohne Audio/Video
+    ],
+)
+async def test_upload_base64_allowed_otherwise(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, options: dict[str, Any], path: str
+) -> None:
+    _set_options(hass, loaded_entry, **options)
+    aioclient_mock.get(str(item_url(path)), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(str(item_url(path.rpartition("/")[0])), json=FOLDER)
+    preview = _ok(await _call(loaded_entry, "onedrive_upload", {"path": path, "base64": JPEG_B64}))
+    assert preview["preview"]["path"] == path
+
+
+def test_upload_tool_texts() -> None:
+    """Titel und Beschreibungen grenzen die beiden Upload-Tools voneinander ab (D51)."""
+    from custom_components.onedrive_mcp.mcp.tools import direct_upload, organize  # noqa: PLC0415
+
+    assert organize.UPLOAD_TITLE == "Write a text file to OneDrive"
+    assert direct_upload.TITLE == "Upload a local file to OneDrive"
+    assert "onedrive_request_upload_token" in organize.UPLOAD_DESCRIPTION
+    assert "never encode such a file as Base64" in organize.UPLOAD_DESCRIPTION
+    assert "Never encode such a file as Base64 for onedrive_upload" in direct_upload.DESCRIPTION

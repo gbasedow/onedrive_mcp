@@ -72,14 +72,14 @@ Zwei getrennte Auth-Schichten – nicht verwechseln:
 | onedrive_list               | READ  | Ordnerinhalt auflisten                      |
 | onedrive_search             | READ  | Dateien/Ordner suchen (ganzes Laufwerk/Pfad) |
 | onedrive_download           | READ  | Datei lesen/herunterladen                   |
-| onedrive_upload             | ORGANIZE | Datei an beliebigem Pfad hochladen       |
+| onedrive_upload             | ORGANIZE | Textdatei (selbst verfasst) an beliebigem Pfad schreiben; Base64 nur für andere Formate oder zum Ersetzen (D51) |
 | onedrive_create_folder      | ORGANIZE | Ordner anlegen                           |
 | onedrive_move               | ORGANIZE | Datei/Ordner verschieben                  |
 | onedrive_rename             | ORGANIZE | Datei/Ordner umbenennen                   |
 | onedrive_delete             | DELETE | Datei/Ordner löschen                        |
 | onedrive_restore            | ORGANIZE | Datei/Ordner aus dem Papierkorb wiederherstellen (M7) |
 | onedrive_get_audit_log      | READ  | Audit-Log abrufen                           |
-| onedrive_request_upload_token | ORGANIZE | Einmal-Token für den Direkt-Upload aus der Arbeitsumgebung (M8) |
+| onedrive_request_upload_token | ORGANIZE | Einmal-Token für den Direkt-Upload vorhandener Dateien aus der Arbeitsumgebung (M8; Dateiarten D51) |
 
 Stufen R/O/D wie in `const.py::Permission`. Default aktiv: nur READ-Tools (D10).
 ORGANIZE/DELETE-Tools verlangen per Default einen Bestätigungscode (D8), außer

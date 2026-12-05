@@ -96,6 +96,8 @@ CONF_UPLOAD_TOKEN_TTL_MIN: Final = "upload_token_ttl_minutes"  # noqa: S105 - Op
 DEFAULT_UPLOAD_TOKEN_TTL_MIN: Final = 2
 CONF_DIRECT_UPLOAD_MAX_MB: Final = "direct_upload_max_mb"
 DEFAULT_DIRECT_UPLOAD_MAX_MB: Final = 20
+# Erlaubte Gruppen von Dateiarten (D51, siehe file_types.py); fehlt die Option: alle außer Audio/Video.
+CONF_DIRECT_UPLOAD_TYPES: Final = "direct_upload_types"
 # Option aus 1.1.0, die es seit 1.2.0 nicht mehr gibt (D49); wird beim nächsten Speichern der Optionen entfernt.
 LEGACY_UPLOAD_BASE_FOLDERS: Final = "upload_base_folders"
 # Höchstens so viele offene Upload-Tokens je Entry; das älteste fällt weg.

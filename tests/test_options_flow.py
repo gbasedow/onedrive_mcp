@@ -16,6 +16,7 @@ from custom_components.onedrive_mcp.const import (
     CONF_CONFIRM_TTL_MIN,
     CONF_CREATE_MISSING_FOLDERS,
     CONF_DIRECT_UPLOAD_MAX_MB,
+    CONF_DIRECT_UPLOAD_TYPES,
     CONF_ENABLED_TOOLS,
     CONF_KNOWN_TOOLS,
     CONF_MAX_DELETE_PER_DAY,
@@ -53,6 +54,7 @@ def _input(user_id: str, **overrides: Any) -> dict[str, Any]:
         CONF_MAX_DELETE_PER_DAY: 25,
         CONF_UPLOAD_TOKEN_TTL_MIN: 3,
         CONF_DIRECT_UPLOAD_MAX_MB: 25,
+        CONF_DIRECT_UPLOAD_TYPES: ["text", "images"],
     }
     values.update(overrides)
     return values
@@ -92,6 +94,7 @@ async def test_shows_connection_info_and_defaults(hass: HomeAssistant, loaded_en
         CONF_MAX_DELETE_PER_DAY: 0,  # ohne Tageslimit (D32)
         CONF_UPLOAD_TOKEN_TTL_MIN: 2,
         CONF_DIRECT_UPLOAD_MAX_MB: 20,
+        CONF_DIRECT_UPLOAD_TYPES: ["images", "pdf", "office", "opendocument", "text"],  # Audio/Video aus (D51)
     }
 
 
@@ -116,6 +119,7 @@ async def test_save_options(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
         CONF_MAX_DELETE_PER_DAY: 25,
         CONF_UPLOAD_TOKEN_TTL_MIN: 3,
         CONF_DIRECT_UPLOAD_MAX_MB: 25,
+        CONF_DIRECT_UPLOAD_TYPES: ["images", "text"],  # Dialog-Reihenfolge
     }
     assert loaded_entry.data[CONF_ALLOWED_USER] == mcp_user.id
     assert not loaded_entry.runtime_data.audit.audit.latest(5)  # kein Benutzerwechsel, kein Vermerk
