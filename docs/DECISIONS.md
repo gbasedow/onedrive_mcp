@@ -556,4 +556,15 @@ in `/Test MCP/1.3.0-Test`, Bestätigungscode für alle Tools. Alle 11 Testfälle
   wie oben; der 404 ohne offenes Token wird nicht protokolliert (wie vorgesehen).
 - Beobachtung: Beim `type_not_allowed`-Eintrag steht als Pfad nur der Zielordner (die Prüfung vor dem Lesen des
   Bodys kennt den Namen im Audit-Aufruf nicht), bei `macros_not_allowed`/`type_mismatch` der volle Pfad. Nur das
-  Protokoll ist betroffen; keine Änderung beschlossen.
+  Protokoll ist betroffen; korrigiert in 1.3.1 (D53).
+
+## D53 – Pfad im Audit-Log bei Abweisung vor dem Lesen (1.3.1)
+Auftrag des Nutzers nach dem Live-Test von 1.3.0 (2026-12-05, Beobachtung im Nachtrag zu D51/D52).
+- **Befund:** Fehler, die der Upload-Endpunkt vor dem Lesen des Bodys erkennt (Token bleibt gültig), trugen im Audit-Log
+  nur den Zielordner als Pfad; Fehler nach dem Lesen (`macros_not_allowed`, `type_mismatch`, Graph-Fehler) den vollen
+  Pfad.
+- **Korrektur:** `UploadError` trägt optional den geprüften Namen (`name`). `parse_filename` setzt ihn bei
+  `type_not_allowed` (Name gültig, nur die Art nicht erlaubt), die Größenprüfung bei `too_large`; der Audit-Eintrag nennt
+  dann `<Zielordner>/<Name>`. Bei `filename_missing`/`invalid_filename` bleibt der Zielordner: Ein ungültiger Name
+  gehört nicht ins Protokoll.
+- **Version:** 1.3.1 (Korrektur, keine Änderung an Optionen oder Entry-Daten).

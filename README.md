@@ -6,7 +6,7 @@ persönliches Microsoft OneDrive – an beliebigem Pfad, nicht nur in einem App-
 wiederherstellen, Fotos, PDFs, Office- und Textdateien direkt aus Claudes Arbeitsumgebung hochladen; jede Änderung mit Vorschau und
 Bestätigungscode, jeder Aufruf im Audit-Log.
 
-> **Stand: 1.3.0, live getestet.** Die zehn Tools aus 1.0.0 sind mit einem echten OneDrive getestet, der
+> **Stand: 1.3.1** (1.3.0 live getestet). Die zehn Tools aus 1.0.0 sind mit einem echten OneDrive getestet, der
 > [Direkt-Upload](#direkt-upload-fotos-scans-dokumente) (`onedrive_upload_local_file`) mit Bildern und PDFs (1.2.0)
 > sowie seit 1.3.0 mit Office-, OpenDocument- und Textdateien (DOCX, XLSX, ODT, MD, CSV).
 > In 1.3.0 umbenannt: `onedrive_upload` → `onedrive_write_file`, `onedrive_request_upload_token` →
