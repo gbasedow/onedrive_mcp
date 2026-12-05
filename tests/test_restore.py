@@ -249,7 +249,7 @@ async def test_item_not_in_recycle_bin(loaded_entry: MockConfigEntry, aioclient_
 
     text = _err(await _call(loaded_entry, {"item_id": "R1"}))
 
-    assert text == "This item is not in the recycle bin; it is at /Docs/a.txt"
+    assert text == "This item is not in the recycle bin; it is at /Docs/a.txt (code: not_in_recycle_bin)"
     assert _calls(aioclient_mock, "POST") == []
     assert len(aioclient_mock.mock_calls) == 1
     entry = _audit(loaded_entry)
@@ -467,7 +467,7 @@ async def test_original_name_taken(loaded_entry: MockConfigEntry, aioclient_mock
 
     assert text == (
         "/Docs/a.txt already exists; OneDrive restores items only into their original folder under their original name, "
-        "so rename or move that item first"
+        "so rename or move that item first (code: conflict)"
     )
     assert _calls(aioclient_mock, "POST") == []
     entry = _audit(loaded_entry)
@@ -492,7 +492,7 @@ async def test_final_target_taken(
 
     text = _err(await _call(loaded_entry, {"item_id": "R1", **extra}))
 
-    assert text == f"{target} already exists; give another new_name or destination"
+    assert text == f"{target} already exists; give another new_name or destination (code: conflict)"
     assert _calls(aioclient_mock, "POST") == []
     assert (_audit(loaded_entry)["error"], _audit(loaded_entry)["target"]) == ("conflict", target)
 
@@ -591,7 +591,7 @@ async def test_destination_unusable(
     aioclient_mock.get(str(item_url("/Archiv")), **folder)
     aioclient_mock.get(f"{GRAPH_BASE_URL}/me/drive/root/children", json={"value": []})  # Rückfall D22
 
-    assert _err(await _call(loaded_entry, {"item_id": "R1", "destination": "/Archiv"})) == message
+    assert _err(await _call(loaded_entry, {"item_id": "R1", "destination": "/Archiv"})) == f"{message} (code: {code})"
     assert _audit(loaded_entry)["error"] == code
 
 
@@ -634,7 +634,7 @@ async def test_restore_not_found_when_executing(loaded_entry: MockConfigEntry, a
 
     text = _err(await _call(loaded_entry, {"item_id": "R1", "confirm_token": token}))
 
-    assert text == restore_tool.NOT_IN_BIN_MESSAGE
+    assert text == f"{restore_tool.NOT_IN_BIN_MESSAGE} (code: not_found)"
     entry = _audit(loaded_entry)
     assert (entry["error"], entry["item_id"], entry["path"], entry["target"]) == ("not_found", "R1", "/Docs/a.txt", "/Docs/a.txt")
 

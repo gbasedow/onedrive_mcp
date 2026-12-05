@@ -480,3 +480,17 @@ Optionen: Token 2 Minuten, 20 MB, Bestätigungscode für alle Tools. Alle 14 Tes
 - **Netz der Arbeitsumgebung:** Der erste Upload scheiterte am Proxy der Arbeitsumgebung (`CONNECT tunnel failed,
   response 403`, Home Assistant nicht erreicht); erst nachdem der Nabu-Casa-Host in die erlaubten Hosts der Umgebung
   aufgenommen war, ging er durch (wie in D47 für den Chat).
+
+## D50 – Korrekturen aus dem Live-Test 1.2.0 (1.2.1)
+Auftrag des Nutzers nach dem Live-Test (2026-12-05).
+- **Pfad im Audit-Log:** `onedrive_request_upload_token` übergibt den Ordner an `run_two_step` als `destination`, der
+  Fehlerzweig las nur `params["path"]`; bei `not_found` aus Graph und bei ungültigem Code stand `path: null` im Log.
+  Korrektur im Tool über `error_audit={"path": destination}`, nicht allgemein in `two_step.py`: Ein Rückfall auf
+  `destination` dort hätte bei `onedrive_restore` den Zielordner statt des ursprünglichen Pfads eingetragen.
+- **Code in der Fehlermeldung:** Tool-Fehler (`tool_error`) hängen den Audit-Code an den Text an:
+  `<Meldung> (code: <code>)`. Bisher sah Claude nur die Meldung (im Live-Test „Not found in OneDrive“), den Code nur im
+  Audit-Log. Als Text statt als eigenes Feld, weil MCP für Fehlerergebnisse nur Inhaltsblöcke vorsieht und jeder Client
+  den Text anzeigt. Die Codes sind feste, inhaltsfreie Bezeichner. Unverändert ohne Code: „Tool call timed out“ und
+  „Internal error in tool“ (Protokollebene) sowie die Antworten des Upload-Endpunkts (dort steht der Code schon im
+  JSON-Feld `error`).
+- **Version:** 1.2.1 (Korrektur, keine Änderung an Optionen oder Entry-Daten).

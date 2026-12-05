@@ -191,7 +191,7 @@ async def test_not_found(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpC
     result = await _call(loaded_entry, {"path": "/gibts-nicht"})
 
     assert result["isError"] is True
-    assert result["content"][0]["text"] == "Folder not found: /gibts-nicht"
+    assert result["content"][0]["text"] == "Folder not found: /gibts-nicht (code: not_found)"
     entry = _audit(loaded_entry)[0]
     assert (entry["outcome"], entry["error"], entry["path"]) == ("error", "not_found", "/gibts-nicht")
 

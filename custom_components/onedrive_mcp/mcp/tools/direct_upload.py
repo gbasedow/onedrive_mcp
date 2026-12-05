@@ -129,7 +129,9 @@ def _build(context: ToolContext) -> Tool:
 
             return Plan(preview, execute, {"path": target}, state={"folder_id": folder_id, "destination": target})
 
-        return await run_two_step(context, NAME, arguments, {"destination": destination}, plan)
+        # D50: Der Ordner heißt hier ``destination``; ohne error_audit stünde bei Graph-Fehlern (z. B. ``not_found``)
+        # und ungültigem Code ``path: null`` im Audit-Log.
+        return await run_two_step(context, NAME, arguments, {"destination": destination}, plan, error_audit={"path": destination})
 
     return Tool(
         name=NAME,

@@ -365,7 +365,7 @@ async def test_large_upload_failure_cancels_session(
 
     text = _err(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/big.bin", "base64": base64.b64encode(data).decode()}))
 
-    assert text == "OneDrive has not enough free space"
+    assert text == "OneDrive has not enough free space (code: insufficient_storage)"
     assert [write[0] for write in _writes(aioclient_mock)] == ["POST", "PUT", "DELETE"]
     await hass.async_block_till_done()
     assert not hass.config_entries.flow.async_progress()  # kein Reauth wegen der Upload-Adresse
@@ -392,7 +392,7 @@ async def test_upload_conflict_from_graph(loaded_entry: MockConfigEntry, aioclie
 
     text = _err(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/a.txt", "text": "x"}))
 
-    assert text == "An item with this name already exists in the target folder"
+    assert text == "An item with this name already exists in the target folder (code: conflict)"
     assert _audit(loaded_entry)[0]["error"] == "conflict"
 
 

@@ -61,12 +61,21 @@ class ArgumentError(Exception):
         self.audit: dict[str, Any] = dict(audit or {})
 
 
+def error_text(message: str, code: str) -> str:
+    """Fehlermeldung für Claude mit dem Code aus dem Audit-Log am Ende (D50), z. B. ``Not found (code: not_found)``."""
+    return f"{message} (code: {code})"
+
+
 def tool_error(message: str, *, code: str, path: Any = None, audit: Mapping[str, Any] | None = None) -> ToolResult:
-    """Fehlerergebnis mit inhaltsfreien Fakten fürs Audit-Log (``audit``: z. B. ``count`` oder ``target``, D37)."""
+    """Fehlerergebnis mit inhaltsfreien Fakten fürs Audit-Log (``audit``: z. B. ``count`` oder ``target``, D37).
+
+    Der Text nennt denselben Code wie das Audit-Log (D50), damit Claude Fehler unterscheiden kann, ohne die Meldung
+    auszuwerten.
+    """
     facts: dict[str, Any] = {**(audit or {}), "outcome": "error", "error": code}
     if path is not None:
         facts["path"] = path
-    return ToolResult(content=[{"type": "text", "text": message}], is_error=True, audit=facts)
+    return ToolResult(content=[{"type": "text", "text": error_text(message, code)}], is_error=True, audit=facts)
 
 
 def json_result(payload: dict[str, Any], *, audit: dict[str, Any], extra: Iterable[dict[str, Any]] = ()) -> ToolResult:
