@@ -6,9 +6,9 @@ persönliches Microsoft OneDrive – an beliebigem Pfad, nicht nur in einem App-
 wiederherstellen, Fotos, PDFs, Office- und Textdateien direkt aus Claudes Arbeitsumgebung hochladen; jede Änderung mit Vorschau und
 Bestätigungscode, jeder Aufruf im Audit-Log.
 
-> **Stand: 1.3.0.** Die zehn Tools aus 1.0.0 sind mit einem echten OneDrive getestet, der
-> [Direkt-Upload](#direkt-upload-fotos-scans-dokumente) (`onedrive_upload_local_file`) mit Bildern und PDFs (1.2.0).
-> Seit 1.3.0 nimmt er auch Office-, OpenDocument- und Textdateien an; diese Arten sind noch nicht live getestet.
+> **Stand: 1.3.0, live getestet.** Die zehn Tools aus 1.0.0 sind mit einem echten OneDrive getestet, der
+> [Direkt-Upload](#direkt-upload-fotos-scans-dokumente) (`onedrive_upload_local_file`) mit Bildern und PDFs (1.2.0)
+> sowie seit 1.3.0 mit Office-, OpenDocument- und Textdateien (DOCX, XLSX, ODT, MD, CSV).
 > In 1.3.0 umbenannt: `onedrive_upload` → `onedrive_write_file`, `onedrive_request_upload_token` →
 > `onedrive_upload_local_file` (gespeicherte Schalter gelten weiter, siehe [`CHANGELOG.md`](CHANGELOG.md)).
 > Updates kommen über Releases (siehe [`CHANGELOG.md`](CHANGELOG.md)).
@@ -323,8 +323,10 @@ schauen; das Zugriffstoken für Claude Code nicht weitergeben.
   unverändert in OneDrive an, der Weg bis Home Assistant ist bis 20 MB getestet (Spike 1.1.0b1); über 20 MB ist nichts
   getestet. Automatisches Umbenennen, Typprüfung, Größenlimit, Einmal-Token und Ablauf verhalten sich wie beschrieben.
   Arbeitsumgebungen mit eingeschränktem Netz brauchen die HA-Adresse auf ihrer Freigabeliste (sonst meldet der Proxy
-  `CONNECT tunnel failed, response 403`, Home Assistant wird gar nicht erreicht). Die Arten aus 1.3.0 (Office,
-  OpenDocument, Text, TIFF, BMP, Audio/Video) sind nur mit nachgestellten Antworten getestet.
+  `CONNECT tunnel failed, response 403`, Home Assistant wird gar nicht erreicht). Aus 1.3.0 live getestet (kleine
+  Dateien): DOCX, XLSX, ODT, Markdown (UTF-8) und CSV (Windows-1252), dazu die Abweisung von Makros, Archiven und
+  falschem Inhalt. PPTX, ODS, ODP, TXT, TSV, JSON, TIFF, BMP und Audio/Video sind nur mit nachgestellten Antworten
+  getestet.
 - **Erkennung der Dateiarten:** Geprüft wird der Aufbau der Datei (Signatur, bei Office/OpenDocument das Verzeichnis im
   ZIP), nicht ihr vollständiger Inhalt; eine beschädigte Datei mit richtigem Aufbau wird angenommen. Makros erkennt die
   Integration an den bekannten Stellen (`vbaProject.bin`, ActiveX, „macroEnabled“, `Basic/`, `Scripts/`).
