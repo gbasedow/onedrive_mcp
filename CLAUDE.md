@@ -16,15 +16,15 @@ Muster: HA-Integration mit eigenem HTTP-Endpunkt statt Add-on).
 ## 2. Herkunft und Stand
 
 Geplant im Chat mit Claude (November 2026), Entscheidungen siehe
-`docs/DECISIONS.md` (D1–D49), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
-Architektur siehe `SPEC.md`. Aktueller Stand: **1.2.1** (Korrekturen aus dem Live-Test, D50; davor 1.2.0 mit M8 Direkt-Upload, D46–D49) auf Basis von **1.0.0** – M7 umgesetzt und live getestet (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
+`docs/DECISIONS.md` (D1–D52), offene Fragen siehe `docs/OFFENE-PUNKTE.md`,
+Architektur siehe `SPEC.md`. Aktueller Stand: **1.3.0** (Direkt-Upload für viele Dateiarten, D51; davor 1.2.1 mit D50 und 1.2.0 mit M8 Direkt-Upload, D46–D49) auf Basis von **1.0.0** – M7 umgesetzt und live getestet (0.6.0, D38–D42, Korrekturen 0.6.1 mit D43, 0.6.2 mit D44 und 0.6.3 mit D45; davor 0.5.0 mit D34–D37,
 0.4.0 mit D30–D33 und 0.3.1 mit Korrekturen D26a, D27a, D28, D29):
 - `config_flow.py`: OAuth2 gegen `/consumers/`, Prüfung per `GET /me/drive`, Schritt „erlaubter Benutzer" (D13),
   Reauth; Options-Flow mit Tool-Schaltern, Aufbewahrung, Größenlimits, Benutzerwechsel (D21).
 - `http.py` + `auth.py` (Endpunkt), `mcp/protocol.py`, `mcp/registry.py`, Tools in `mcp/tools/`
   (`onedrive_list` D15, `onedrive_search` D19, `onedrive_download` D18, `onedrive_get_audit_log` D20; gemeinsame
   Bausteine in `common.py`), `client/graph.py` (D16, D18), `extract.py` (Text/Bild/PDF), `audit.py` + `storage.py`.
-- M4: `mcp/tools/organize.py` (`onedrive_create_folder`, `onedrive_upload`, `onedrive_move`, `onedrive_rename`, D23–D26)
+- M4: `mcp/tools/organize.py` (`onedrive_create_folder`, `onedrive_write_file`, `onedrive_move`, `onedrive_rename`, D23–D26)
   mit Zwei-Schritt-Ablauf und `confirm.py` (D27); Upload-Session im Graph-Client.
 - M5: `mcp/tools/delete.py` (`onedrive_delete`, nur Papierkorb, D30–D33), Tageszähler in `limits.py` (mit dem
   Audit-Log gespeichert); Bestätigungscodes optional an den Stand der Vorschau gebunden (D31).
@@ -41,15 +41,20 @@ Architektur siehe `SPEC.md`. Aktueller Stand: **1.2.1** (Korrekturen aus dem Liv
 
 Releases 1.0.0 und 1.1.0 sind veröffentlicht. **M8 (Direkt-Upload, 1.1.0/1.2.0) umgesetzt:** Festlegungen in D46, Spike in D47
 (OFFENE-PUNKTE 11 geklärt: erreichbar, bis 20 MB unversehrt), Umsetzung in D48:
-- `mcp/tools/direct_upload.py` (`onedrive_request_upload_token(destination)`, ORGANIZE, Zwei-Schritt, seit 1.2.0
+- `mcp/tools/direct_upload.py` (`onedrive_upload_local_file(destination)`, ORGANIZE, Zwei-Schritt, seit 1.2.0
   jeder vorhandene Ordner, D49), `direct_upload.py` (Einmal-Tokens nur als SHA-256 im Speicher,
   Typprüfung an den Bytes), `upload_http.py` (`DirectUploadView` `/api/onedrive_mcp/<entry_id>/upload` ohne HA-Token,
   404 ohne offenes Token, IP-Sperre bei falschem Token, Upload über die Ordner-ID mit `conflictBehavior=rename`).
 - 1.2.0 (D49): keine Basisordner mehr; `binary_sensor.py` („Upload-Endpunkt aktiv“, an solange ein Token offen ist,
   Zeitgeber für den Ablauf). Die Probe aus 1.1.0b1 ist entfernt.
 Release 1.2.0 ist veröffentlicht und live getestet (2026-12-05, Nachtrag zu D48/D49): alle Testfälle wie erwartet.
-1.2.1 (D50): Pfad im Audit-Log bei `not_found`/ungültigem Code von `onedrive_request_upload_token`; Fehlermeldungen
-der Tools nennen den Code (`… (code: not_found)`). Nächster Schritt: Release 1.2.1 durch den Nutzer.
+1.2.1 (D50): Pfad im Audit-Log bei `not_found`/ungültigem Code von `onedrive_upload_local_file`; Fehlermeldungen
+der Tools nennen den Code (`… (code: not_found)`).
+1.3.0 (D51): `file_types.py` (Gruppen Bilder/PDF/Office/OpenDocument/Text/Audio-Video, Option `direct_upload_types`,
+Makros → `macros_not_allowed`); Tools umbenannt (D52: `onedrive_write_file`, `onedrive_upload_local_file`, alte Namen
+in den Optionen über `RENAMED_TOOLS` in `mcp/registry.py`); Titel „Upload a local file“/„Write a text file“, Server-Anweisungen zur Tool-Wahl,
+`onedrive_write_file` lehnt Base64 für Direkt-Upload-Arten ab (`use_direct_upload`, außer `overwrite`). Nächster Schritt:
+Release 1.3.0 durch den Nutzer, dann Live-Test der neuen Arten (DOCX, XLSX, MD, CSV).
 
 ## 3. Arbeitsregeln
 

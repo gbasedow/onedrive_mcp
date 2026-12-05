@@ -21,7 +21,7 @@ class RuntimeData:
     graph: GraphClient
     server: McpServer
     audit: AuditStorage
-    # Offene Upload-Tokens (M8); geteilt von onedrive_request_upload_token und dem Upload-Endpunkt.
+    # Offene Upload-Tokens (M8); geteilt von onedrive_upload_local_file und dem Upload-Endpunkt.
     uploads: UploadTokens
 
 

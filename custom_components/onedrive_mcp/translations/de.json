@@ -72,7 +72,8 @@
           "tools_without_confirmation": "Tools ohne Bestätigungscode",
           "max_delete_per_day": "Tageslimit fürs Löschen (Elemente)",
           "upload_token_ttl_minutes": "Direkt-Upload: Token gültig für",
-          "direct_upload_max_mb": "Direkt-Upload: maximale Dateigröße"
+          "direct_upload_max_mb": "Direkt-Upload: maximale Dateigröße",
+          "direct_upload_types": "Direkt-Upload: erlaubte Dateiarten"
         },
         "data_description": {
           "allowed_user": "Nur die Zugriffstokens dieses Benutzers dürfen den Endpunkt nutzen. Ein Wechsel wirkt sofort und wird im Audit-Log vermerkt.",
@@ -86,7 +87,8 @@
           "tools_without_confirmation": "Diese Tools führen schon beim ersten Aufruf aus, ohne Vorschau und Bestätigungscode. Risiko: Eine einzige fehlgeleitete Anweisung verändert dein OneDrive sofort.",
           "max_delete_per_day": "Höchstens so viele Elemente legt onedrive_delete je Kalendertag in den Papierkorb; ein Ordner zählt mit seinem gesamten Inhalt. 0 = ohne Limit (Standard). Risiko ohne Limit: Ein fehlgeleitetes Modell kann über viele Aufrufe (je mit Vorschau und Code) große Teile des OneDrive in den Papierkorb legen – umkehrbar, solange der Papierkorb sie behält.",
           "upload_token_ttl_minutes": "Minuten, in denen ein Upload-Token benutzt werden kann (1 bis 30, Standard 2). Jedes Token gilt einmal und verfällt bei einem Neustart oder wenn das Tool ausgeschaltet wird. Solange kein Token offen ist, ist der Upload-Endpunkt aus (Antwort wie eine nicht vorhandene Adresse); der Sensor „Upload-Endpunkt aktiv“ zeigt den Zustand.",
-          "direct_upload_max_mb": "Größte Datei (Bilder und PDFs), die der Upload-Endpunkt annimmt (1 bis 50 MB, Standard 20)."
+          "direct_upload_max_mb": "Größte Datei, die der Upload-Endpunkt annimmt (1 bis 50 MB, Standard 20).",
+          "direct_upload_types": "Welche Dateien der Upload-Endpunkt annimmt; geprüft wird an der Endung und am Inhalt. Nie angenommen werden Programme und Skripte, Office-Dateien mit Makros, die alten Formate .doc/.xls/.ppt, HTML, SVG und Archive."
         },
         "description": "**Verbindungs-URL:** `{url}`\n\n**claude.ai:** Benutzerdefinierten Connector mit dieser URL anlegen und als erlaubter Home-Assistant-Benutzer anmelden.\n\n**Claude Code:** Als erlaubter Benutzer ein langlebiges Zugriffstoken erstellen (Profil > Sicherheit), dann ausführen:\n\n`{claude_code}`\n\nAlle Einstellungen wirken sofort.",
         "title": "MCP-Zugriff und Tools"
@@ -105,6 +107,18 @@
             "name": "Aktiv bis"
           }
         }
+      }
+    }
+  },
+  "selector": {
+    "direct_upload_types": {
+      "options": {
+        "images": "Bilder (JPEG, PNG, GIF, WebP, HEIC, TIFF, BMP)",
+        "pdf": "PDF",
+        "office": "Office ohne Makros (DOCX, XLSX, PPTX)",
+        "opendocument": "OpenDocument ohne Makros (ODT, ODS, ODP)",
+        "text": "Textdateien (TXT, MD, CSV, TSV, JSON)",
+        "media": "Audio und Video (MP3, M4A, MP4, MOV)"
       }
     }
   }

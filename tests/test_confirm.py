@@ -22,24 +22,24 @@ PARAMS = {"path": "/a.txt", "overwrite": False, "sha256": "ab", "size": 2}
 
 def test_valid_once() -> None:
     tokens = ConfirmTokens()
-    code = tokens.issue("onedrive_upload", PARAMS)
-    tokens.consume(code, "onedrive_upload", dict(PARAMS))  # gleiche Werte, andere Reihenfolge egal
+    code = tokens.issue("onedrive_write_file", PARAMS)
+    tokens.consume(code, "onedrive_write_file", dict(PARAMS))  # gleiche Werte, andere Reihenfolge egal
     with pytest.raises(InvalidTokenError, match="already used"):
-        tokens.consume(code, "onedrive_upload", PARAMS)
+        tokens.consume(code, "onedrive_write_file", PARAMS)
 
 
 @pytest.mark.parametrize(
     ("action", "params"),
     [
         ("onedrive_move", PARAMS),
-        ("onedrive_upload", {**PARAMS, "overwrite": True}),
-        ("onedrive_upload", {**PARAMS, "sha256": "cd"}),
-        ("onedrive_upload", {**PARAMS, "path": "/b.txt"}),
+        ("onedrive_write_file", {**PARAMS, "overwrite": True}),
+        ("onedrive_write_file", {**PARAMS, "sha256": "cd"}),
+        ("onedrive_write_file", {**PARAMS, "path": "/b.txt"}),
     ],
 )
 def test_bound_to_action_and_parameters(action: str, params: dict[str, Any]) -> None:
     tokens = ConfirmTokens()
-    code = tokens.issue("onedrive_upload", PARAMS)
+    code = tokens.issue("onedrive_write_file", PARAMS)
     with pytest.raises(InvalidTokenError, match="other action or parameters"):
         tokens.consume(code, action, params)
 
@@ -64,19 +64,19 @@ def test_expires_after_configured_time() -> None:
 def test_malformed_or_forged(bad: str) -> None:
     tokens = ConfirmTokens()
     with pytest.raises(InvalidTokenError):
-        tokens.consume(bad, "onedrive_upload", PARAMS)
+        tokens.consume(bad, "onedrive_write_file", PARAMS)
 
 
 def test_code_of_other_entry_or_after_restart_is_invalid() -> None:
     """Jeder Entry (und jeder Neustart) hat einen eigenen Schlüssel."""
-    code = ConfirmTokens().issue("onedrive_upload", PARAMS)
+    code = ConfirmTokens().issue("onedrive_write_file", PARAMS)
     with pytest.raises(InvalidTokenError, match="bad signature"):
-        ConfirmTokens().consume(code, "onedrive_upload", PARAMS)
+        ConfirmTokens().consume(code, "onedrive_write_file", PARAMS)
 
 
 def test_tampered_payload() -> None:
     tokens = ConfirmTokens()
-    payload, _, signature = tokens.issue("onedrive_upload", PARAMS).partition(".")
+    payload, _, signature = tokens.issue("onedrive_write_file", PARAMS).partition(".")
     other_payload = tokens.issue("onedrive_move", PARAMS).partition(".")[0]
     with pytest.raises(InvalidTokenError, match="bad signature"):
         tokens.consume(f"{other_payload}.{signature}", "onedrive_move", PARAMS)

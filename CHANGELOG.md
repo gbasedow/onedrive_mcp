@@ -5,6 +5,37 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-05
+
+Der Direkt-Upload nimmt fast alle sinnvollen Dateien an, und Claude erkennt leichter, welches Upload-Tool passt (D51,
+D52).
+
+**Umbenannt:** `onedrive_upload` heißt jetzt `onedrive_write_file`, `onedrive_request_upload_token` heißt
+`onedrive_upload_local_file` (D52). Gespeicherte Schalter („Eingeschaltete Tools“, „Tools ohne Bestätigungscode“)
+gelten unter dem neuen Namen weiter. Im MCP-Client (z. B. Claude) erscheinen die neuen Namen nach dem erneuten Verbinden;
+dort pro Tool gesetzte Freigaben und Skills oder Prompts, die die alten Namen nennen, müssen angepasst werden.
+
+**Vor dem Benutzen:** Ohne gespeicherte Auswahl nimmt der Direkt-Upload nach dem Update zusätzlich Office-,
+OpenDocument- und Textdateien sowie TIFF und BMP an (Audio/Video bleibt aus). Wer das nicht möchte, schaltet die Gruppen
+im Konfigurationsdialog ab. `onedrive_write_file` lehnt Base64 für solche Dateien ab, solange der Direkt-Upload
+eingeschaltet ist.
+
+### Neu
+- Direkt-Upload für Office ohne Makros (DOCX, XLSX, PPTX), OpenDocument ohne Makros (ODT, ODS, ODP), Textdateien (TXT,
+  MD, CSV, TSV, JSON; UTF-8 oder Windows-1252), TIFF und BMP sowie – standardmäßig aus – Audio/Video (MP3, M4A, MP4,
+  MOV). Geprüft an den Bytes; Office/OpenDocument mit Makros oder ActiveX werden mit `macros_not_allowed` abgelehnt.
+- Konfigurationsdialog: „Direkt-Upload: erlaubte Dateiarten“ (Gruppen einzeln abschaltbar).
+- Server-Anweisungen: Sind beide Upload-Tools eingeschaltet, sagen sie, wann welches gilt.
+
+### Geändert
+- Titel und Beschreibungen: `onedrive_upload_local_file` heißt „Upload a local file to OneDrive“ und ist erste Wahl
+  für vorhandene Dateien; `onedrive_write_file` heißt „Write a text file to OneDrive“ und ist für selbst verfasste Texte
+  und zum Ersetzen da.
+- `onedrive_write_file` lehnt Base64 für Dateien ab, die der Direkt-Upload annimmt (`use_direct_upload`), außer beim
+  Ersetzen (`overwrite=true`); Base64 bleibt für andere Formate.
+- Vorschau und Antwort von `onedrive_upload_local_file` nennen die erlaubten Dateiendungen (`allowed_extensions`
+  statt `allowed_types`).
+
 ## [1.2.1] - 2026-12-05
 
 Korrekturen aus dem Live-Test von 1.2.0 (D50).

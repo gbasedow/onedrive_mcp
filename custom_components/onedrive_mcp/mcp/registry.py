@@ -64,11 +64,28 @@ class ToolSpec:
     confirmable: bool = False
 
 
+# D52 (1.3.0): umbenannte Tools; gespeicherte Optionen mit alten Namen gelten unter dem neuen Namen weiter.
+RENAMED_TOOLS: dict[str, str] = {
+    "onedrive_upload": "onedrive_write_file",
+    "onedrive_request_upload_token": "onedrive_upload_local_file",
+}
+
+
+def current_tool_names(names: Iterable[Any]) -> list[str]:
+    """Namen aus den Optionen auf die aktuellen Tool-Namen abbilden (alte Namen umbenannter Tools ersetzt)."""
+    result: list[str] = []
+    for name in names:
+        current = RENAMED_TOOLS.get(str(name), str(name))
+        if current not in result:
+            result.append(current)
+    return result
+
+
 def skips_confirmation(options: Mapping[str, Any], name: str) -> bool:
     """Ob ``name`` ohne Vorschau und Code läuft (D8); nur bestätigungspflichtige Tools können gewählt werden."""
     chosen = options.get(CONF_TOOLS_WITHOUT_CONFIRMATION)
     # Vor dem Katalog definiert: Tool-Module importieren diese Funktion; CONFIRMABLE_TOOLS wird erst beim Aufruf gelesen.
-    return name in CONFIRMABLE_TOOLS and isinstance(chosen, list) and name in chosen
+    return name in CONFIRMABLE_TOOLS and isinstance(chosen, list) and name in current_tool_names(chosen)
 
 
 def _specs() -> tuple[ToolSpec, ...]:
@@ -104,7 +121,7 @@ def enabled_tool_names(options: Mapping[str, Any]) -> frozenset[str]:
     chosen = options[CONF_ENABLED_TOOLS]
     if not isinstance(chosen, list):
         return frozenset(default_enabled_tools())
-    return frozenset(str(name) for name in chosen) & TOOL_NAMES
+    return frozenset(current_tool_names(chosen)) & TOOL_NAMES
 
 
 def _audited(tool: Tool, audit: AuditLog) -> Tool:

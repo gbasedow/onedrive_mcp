@@ -72,7 +72,8 @@
           "tools_without_confirmation": "Tools without confirmation code",
           "max_delete_per_day": "Daily delete limit (items)",
           "upload_token_ttl_minutes": "Direct upload: token valid for",
-          "direct_upload_max_mb": "Direct upload: maximum file size"
+          "direct_upload_max_mb": "Direct upload: maximum file size",
+          "direct_upload_types": "Direct upload: allowed file types"
         },
         "data_description": {
           "allowed_user": "Only this user's access tokens may use the endpoint. A change applies at once and is recorded in the audit log.",
@@ -86,7 +87,8 @@
           "tools_without_confirmation": "These tools run at the first call, without preview and confirmation code. Risk: a single misguided instruction changes your OneDrive at once.",
           "max_delete_per_day": "onedrive_delete moves at most this many items per calendar day to the recycle bin; a folder counts with everything in it. 0 = no limit (default). Risk without a limit: a misguided model can, over many calls (each with preview and code), move large parts of the OneDrive to the recycle bin – reversible as long as the recycle bin keeps them.",
           "upload_token_ttl_minutes": "Minutes in which an upload token can be used (1 to 30, default 2). Each token works once and expires when Home Assistant restarts or the tool is switched off. While no token is open, the upload endpoint is off (it answers like an address that does not exist); the sensor “Upload endpoint active” shows its state.",
-          "direct_upload_max_mb": "Largest file (images and PDFs) the upload endpoint accepts (1 to 50 MB, default 20)."
+          "direct_upload_max_mb": "Largest file the upload endpoint accepts (1 to 50 MB, default 20).",
+          "direct_upload_types": "Which files the upload endpoint accepts; checked by extension and content. Never accepted: programs and scripts, Office files with macros, the old .doc/.xls/.ppt formats, HTML, SVG and archives."
         },
         "description": "**Connection URL:** `{url}`\n\n**claude.ai:** Add a custom connector with this URL and sign in as the allowed Home Assistant user.\n\n**Claude Code:** As the allowed user, create a long-lived access token (Profile > Security), then run:\n\n`{claude_code}`\n\nAll settings take effect immediately.",
         "title": "MCP access and tools"
@@ -105,6 +107,18 @@
             "name": "Active until"
           }
         }
+      }
+    }
+  },
+  "selector": {
+    "direct_upload_types": {
+      "options": {
+        "images": "Images (JPEG, PNG, GIF, WebP, HEIC, TIFF, BMP)",
+        "pdf": "PDF",
+        "office": "Office without macros (DOCX, XLSX, PPTX)",
+        "opendocument": "OpenDocument without macros (ODT, ODS, ODP)",
+        "text": "Text files (TXT, MD, CSV, TSV, JSON)",
+        "media": "Audio and video (MP3, M4A, MP4, MOV)"
       }
     }
   }

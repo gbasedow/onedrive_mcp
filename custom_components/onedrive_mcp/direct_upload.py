@@ -1,4 +1,4 @@
-"""Direkt-Upload (M8, D46, D48): Einmal-Tokens und Prüfung des Dateityps – frei von Home-Assistant-Imports.
+"""Direkt-Upload (M8, D46, D48): Einmal-Tokens – frei von Home-Assistant-Imports (Dateiarten: ``file_types.py``, D51).
 
 Ein Upload-Token ist ein Zufallswert mit 256 Bit (``secrets.token_urlsafe(32)``). Gespeichert wird nur sein SHA-256,
 zusammen mit Zielordner (Pfad und Element-ID), dem HA-Benutzer, der es angefordert hat, und der Ablaufzeit – nur im
@@ -23,21 +23,6 @@ from .const import MAX_PENDING_UPLOAD_TOKENS
 
 # Länger ist kein von hier ausgestelltes Token (token_urlsafe(32) = 43 Zeichen); Längeres wird gar nicht gehasht.
 MAX_TOKEN_CHARS: Final = 100
-
-# Erlaubte Typen (D46): Dateiendung -> Typ. Der Typ wird an den Bytes erkannt und muss zur Endung passen.
-EXTENSION_TYPES: Final[dict[str, str]] = {
-    "jpg": "jpeg",
-    "jpeg": "jpeg",
-    "png": "png",
-    "gif": "gif",
-    "webp": "webp",
-    "heic": "heic",
-    "heif": "heic",
-    "pdf": "pdf",
-}
-ALLOWED_TYPES: Final = ("jpeg", "png", "gif", "webp", "heic", "pdf")
-# Marken (major brand) von HEIC/HEIF-Dateien im ``ftyp``-Kasten; AVIF (``avif``) gehört nicht dazu.
-_HEIF_BRANDS: Final = frozenset({b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,24 +107,3 @@ class UploadTokens:
         if self._pending:
             self._pending.clear()
             self._notify()
-
-
-def detect_type(data: bytes) -> str | None:
-    """Dateityp an den ersten Bytes: ``jpeg``, ``png``, ``gif``, ``webp``, ``heic``, ``pdf``; sonst None."""
-    checks = (
-        ("jpeg", data.startswith(b"\xff\xd8\xff")),
-        ("png", data.startswith(b"\x89PNG\r\n\x1a\n")),
-        ("gif", data.startswith((b"GIF87a", b"GIF89a"))),
-        ("webp", len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"),
-        ("heic", len(data) >= 12 and data[4:8] == b"ftyp" and data[8:12] in _HEIF_BRANDS),
-        ("pdf", data.startswith(b"%PDF-")),
-    )
-    return next((kind for kind, matches in checks if matches), None)
-
-
-def extension_type(name: str) -> str | None:
-    """Typ, den die Dateiendung von ``name`` verlangt; None, wenn die Endung nicht erlaubt ist oder fehlt."""
-    stem, dot, extension = name.rpartition(".")
-    if not dot or not stem:
-        return None
-    return EXTENSION_TYPES.get(extension.lower())

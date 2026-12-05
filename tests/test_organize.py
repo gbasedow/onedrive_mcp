@@ -16,6 +16,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from custom_components.onedrive_mcp.client.graph import children_url, content_upload_url, item_url, upload_session_url
 from custom_components.onedrive_mcp.const import (
     CONF_CREATE_MISSING_FOLDERS,
+    CONF_DIRECT_UPLOAD_TYPES,
     CONF_ENABLED_TOOLS,
     CONF_MAX_UPLOAD_MB,
     CONF_TOOLS_WITHOUT_CONFIRMATION,
@@ -200,7 +201,7 @@ async def test_create_folder_rules(hass: HomeAssistant, loaded_entry: MockConfig
     assert _writes(aioclient_mock) == []
 
 
-# --------------------------------------------------------------------------- onedrive_upload
+# --------------------------------------------------------------------------- onedrive_write_file
 
 
 async def test_upload_text(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
@@ -209,12 +210,14 @@ async def test_upload_text(loaded_entry: MockConfigEntry, aioclient_mock: Aiohtt
     aioclient_mock.get(str(item_url("/Docs")), json={"id": "D", "name": "Docs", "folder": {}})
     aioclient_mock.put(str(content_upload_url("/Docs/neu.txt")), status=HTTPStatus.CREATED, json={**FILE, "name": "neu.txt", "size": 7})
 
-    preview = _ok(await _call(loaded_entry, "onedrive_upload", {"path": "/Docs/neu.txt", "text": "Grüße"}))
+    preview = _ok(await _call(loaded_entry, "onedrive_write_file", {"path": "/Docs/neu.txt", "text": "Grüße"}))
     assert preview["preview"] == {"action": "upload", "path": "/Docs/neu.txt", "size": 7, "replaces": None, "creates_folders": []}
     assert _writes(aioclient_mock) == []
 
     payload = _ok(
-        await _call(loaded_entry, "onedrive_upload", {"path": "/Docs/neu.txt", "text": "Grüße", "confirm_token": preview["confirm_token"]})
+        await _call(
+            loaded_entry, "onedrive_write_file", {"path": "/Docs/neu.txt", "text": "Grüße", "confirm_token": preview["confirm_token"]}
+        )
     )
 
     assert payload["uploaded"]["name"] == "neu.txt"
@@ -223,7 +226,7 @@ async def test_upload_text(loaded_entry: MockConfigEntry, aioclient_mock: Aiohtt
     assert put[1].query["@microsoft.graph.conflictBehavior"] == "fail"
     assert put[2] == "Grüße".encode()
     audit = _audit(loaded_entry)[0]
-    assert (audit["tool"], audit["outcome"], audit["path"]) == ("onedrive_upload", "ok", "/Docs/neu.txt")
+    assert (audit["tool"], audit["outcome"], audit["path"]) == ("onedrive_write_file", "ok", "/Docs/neu.txt")
     assert "Grüße" not in json.dumps(_audit(loaded_entry, 5))  # nie Inhalte im Audit-Log
 
 
@@ -231,10 +234,10 @@ async def test_upload_existing_needs_overwrite(loaded_entry: MockConfigEntry, ai
     aioclient_mock.get(str(item_url("/a.txt")), json=FILE)
     aioclient_mock.put(str(content_upload_url("/a.txt")), json=FILE)
 
-    text = _err(await _call(loaded_entry, "onedrive_upload", {"path": "/a.txt", "text": "neu"}))
+    text = _err(await _call(loaded_entry, "onedrive_write_file", {"path": "/a.txt", "text": "neu"}))
     assert "already exists; set overwrite=true" in text
 
-    payload = _ok(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/a.txt", "text": "neu", "overwrite": True}))
+    payload = _ok(await _confirmed(loaded_entry, "onedrive_write_file", {"path": "/a.txt", "text": "neu", "overwrite": True}))
     assert payload["replaced"] is True
     put = next(call for call in aioclient_mock.mock_calls if call[0].upper() == "PUT")
     assert put[1].query["@microsoft.graph.conflictBehavior"] == "replace"
@@ -242,7 +245,7 @@ async def test_upload_existing_needs_overwrite(loaded_entry: MockConfigEntry, ai
 
 async def test_upload_preview_says_it_replaces(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
     aioclient_mock.get(str(item_url("/a.txt")), json=FILE)
-    preview = _ok(await _call(loaded_entry, "onedrive_upload", {"path": "/a.txt", "text": "x", "overwrite": True}))["preview"]
+    preview = _ok(await _call(loaded_entry, "onedrive_write_file", {"path": "/a.txt", "text": "x", "overwrite": True}))["preview"]
     assert preview["replaces"]["name"] == "a.txt"
     assert preview["replaces"]["size"] == 3
 
@@ -250,31 +253,33 @@ async def test_upload_preview_says_it_replaces(loaded_entry: MockConfigEntry, ai
 async def test_code_is_bound_to_content(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
     """Ein Code für Inhalt A lädt nicht Inhalt B hoch."""
     aioclient_mock.get(str(item_url("/a.txt")), status=HTTPStatus.NOT_FOUND)
-    token = _ok(await _call(loaded_entry, "onedrive_upload", {"path": "/a.txt", "text": "A"}))["confirm_token"]
+    token = _ok(await _call(loaded_entry, "onedrive_write_file", {"path": "/a.txt", "text": "A"}))["confirm_token"]
 
-    text = _err(await _call(loaded_entry, "onedrive_upload", {"path": "/a.txt", "text": "B", "confirm_token": token}))
+    text = _err(await _call(loaded_entry, "onedrive_write_file", {"path": "/a.txt", "text": "B", "confirm_token": token}))
 
     assert "confirm_token is invalid" in text
     assert _writes(aioclient_mock) == []
 
 
 async def test_upload_creates_missing_folders(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
-    aioclient_mock.get(str(item_url("/P/2027/b.pdf")), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(str(item_url("/P/2027/b.bin")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.get(str(item_url("/P")), json={"id": "P", "name": "P", "folder": {}})
     aioclient_mock.get(str(item_url("/P/2027")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.post(str(children_url("/P")), status=HTTPStatus.CREATED, json={"id": "Y", "name": "2027", "folder": {}})
-    aioclient_mock.put(str(content_upload_url("/P/2027/b.pdf")), status=HTTPStatus.CREATED, json={**FILE, "name": "b.pdf"})
-    data = base64.b64encode(b"%PDF-1.4 test").decode()
+    aioclient_mock.put(str(content_upload_url("/P/2027/b.bin")), status=HTTPStatus.CREATED, json={**FILE, "name": "b.bin"})
+    data = base64.b64encode(b"\x00\x01binary").decode()  # keine Art des Direkt-Uploads (D51)
 
-    preview = _ok(await _call(loaded_entry, "onedrive_upload", {"path": "/P/2027/b.pdf", "base64": data}))
+    preview = _ok(await _call(loaded_entry, "onedrive_write_file", {"path": "/P/2027/b.bin", "base64": data}))
     assert preview["preview"]["creates_folders"] == ["/P/2027"]
     payload = _ok(
-        await _call(loaded_entry, "onedrive_upload", {"path": "/P/2027/b.pdf", "base64": data, "confirm_token": preview["confirm_token"]})
+        await _call(
+            loaded_entry, "onedrive_write_file", {"path": "/P/2027/b.bin", "base64": data, "confirm_token": preview["confirm_token"]}
+        )
     )
 
     assert payload["created_folders"] == ["/P/2027"]
     assert [write[0] for write in _writes(aioclient_mock)] == ["POST", "PUT"]
-    assert _writes(aioclient_mock)[1][2] == b"%PDF-1.4 test"
+    assert _writes(aioclient_mock)[1][2] == b"\x00\x01binary"
 
 
 async def test_upload_missing_folder_when_option_off(
@@ -284,7 +289,7 @@ async def test_upload_missing_folder_when_option_off(
     aioclient_mock.get(str(item_url("/P/b.txt")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.get(str(item_url("/P")), status=HTTPStatus.NOT_FOUND)
 
-    text = _err(await _call(loaded_entry, "onedrive_upload", {"path": "/P/b.txt", "text": "x"}))
+    text = _err(await _call(loaded_entry, "onedrive_write_file", {"path": "/P/b.txt", "text": "x"}))
 
     assert "Folder /P does not exist" in text
 
@@ -306,7 +311,7 @@ async def test_upload_invalid_arguments(
     loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, arguments: dict[str, Any], fragment: str
 ) -> None:
     aioclient_mock.get(str(item_url("/a.txt")), status=HTTPStatus.NOT_FOUND)
-    assert fragment in _err(await _call(loaded_entry, "onedrive_upload", arguments))
+    assert fragment in _err(await _call(loaded_entry, "onedrive_write_file", arguments))
     assert _writes(aioclient_mock) == []
 
 
@@ -314,7 +319,7 @@ async def test_upload_limit(hass: HomeAssistant, loaded_entry: MockConfigEntry, 
     _set_options(hass, loaded_entry, **{CONF_MAX_UPLOAD_MB: 1})
     too_big = base64.b64encode(b"x" * (1024 * 1024 + 1)).decode()
 
-    text = _err(await _call(loaded_entry, "onedrive_upload", {"path": "/gross.bin", "base64": too_big}))
+    text = _err(await _call(loaded_entry, "onedrive_write_file", {"path": "/gross.bin", "base64": too_big}))
 
     assert "larger than the upload limit (1 MB)" in text
     assert _audit(loaded_entry)[0]["error"] == "too_large"
@@ -339,7 +344,7 @@ async def test_large_upload_uses_session_without_token(loaded_entry: MockConfigE
     aioclient_mock.put(UPLOAD_HOST, side_effect=_chunk)
     encoded = base64.b64encode(data).decode()
 
-    payload = _ok(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/big.bin", "base64": encoded}))
+    payload = _ok(await _confirmed(loaded_entry, "onedrive_write_file", {"path": "/big.bin", "base64": encoded}))
 
     assert payload["uploaded"]["size"] == len(data)
     puts = [call for call in aioclient_mock.mock_calls if call[0].upper() == "PUT"]
@@ -363,7 +368,7 @@ async def test_large_upload_failure_cancels_session(
     aioclient_mock.put(UPLOAD_HOST, status=HTTPStatus.INSUFFICIENT_STORAGE)
     aioclient_mock.delete(UPLOAD_HOST, status=HTTPStatus.NO_CONTENT)
 
-    text = _err(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/big.bin", "base64": base64.b64encode(data).decode()}))
+    text = _err(await _confirmed(loaded_entry, "onedrive_write_file", {"path": "/big.bin", "base64": base64.b64encode(data).decode()}))
 
     assert text == "OneDrive has not enough free space (code: insufficient_storage)"
     assert [write[0] for write in _writes(aioclient_mock)] == ["POST", "PUT", "DELETE"]
@@ -379,7 +384,7 @@ async def test_unsafe_upload_url_refused(
     aioclient_mock.get(str(item_url("/big.bin")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.post(str(upload_session_url("/big.bin")), json={"uploadUrl": upload_url} if upload_url else {})
 
-    text = _err(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/big.bin", "base64": base64.b64encode(data).decode()}))
+    text = _err(await _confirmed(loaded_entry, "onedrive_write_file", {"path": "/big.bin", "base64": base64.b64encode(data).decode()}))
 
     assert "invalid upload link" in text
     assert [write[0] for write in _writes(aioclient_mock)] == ["POST"]
@@ -390,7 +395,7 @@ async def test_upload_conflict_from_graph(loaded_entry: MockConfigEntry, aioclie
     aioclient_mock.get(str(item_url("/a.txt")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.put(str(content_upload_url("/a.txt")), status=HTTPStatus.CONFLICT, json={"error": {"code": "nameAlreadyExists"}})
 
-    text = _err(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/a.txt", "text": "x"}))
+    text = _err(await _confirmed(loaded_entry, "onedrive_write_file", {"path": "/a.txt", "text": "x"}))
 
     assert text == "An item with this name already exists in the target folder (code: conflict)"
     assert _audit(loaded_entry)[0]["error"] == "conflict"
@@ -562,7 +567,7 @@ async def test_rename_invalid_names(loaded_entry: MockConfigEntry, aioclient_moc
 async def test_organize_tools_off_by_default(hass: HomeAssistant, loaded_entry: MockConfigEntry) -> None:
     """Ohne Einschalten im Konfigurationsdialog sind die ändernden Tools unbekannt (D10)."""
     hass.config_entries.async_update_entry(loaded_entry, options={})
-    outcome = await loaded_entry.runtime_data.server.handle_message(rpc("tools/call", {"name": "onedrive_upload", "arguments": {}}))
+    outcome = await loaded_entry.runtime_data.server.handle_message(rpc("tools/call", {"name": "onedrive_write_file", "arguments": {}}))
     assert outcome.body is not None
     assert outcome.body["error"]["message"] == "Unknown tool"
 
@@ -670,7 +675,7 @@ async def test_upload_audit_marks_replaced(loaded_entry: MockConfigEntry, aiocli
     aioclient_mock.put(str(content_upload_url("/a.txt")), json=FILE)
     arguments = {"path": "/a.txt", "text": "neu", "overwrite": True}
 
-    _ok(await _confirmed(loaded_entry, "onedrive_upload", arguments))
+    _ok(await _confirmed(loaded_entry, "onedrive_write_file", arguments))
 
     executed, preview = _audit(loaded_entry, 2)
     assert (preview["outcome"], preview["replaced"]) == ("preview", True)
@@ -681,6 +686,77 @@ async def test_upload_audit_new_file_not_replaced(loaded_entry: MockConfigEntry,
     aioclient_mock.get(str(item_url("/b.txt")), status=HTTPStatus.NOT_FOUND)
     aioclient_mock.put(str(content_upload_url("/b.txt")), json={**FILE, "name": "b.txt"})
 
-    _ok(await _confirmed(loaded_entry, "onedrive_upload", {"path": "/b.txt", "text": "neu"}))
+    _ok(await _confirmed(loaded_entry, "onedrive_write_file", {"path": "/b.txt", "text": "neu"}))
 
     assert "replaced" not in _audit(loaded_entry)[0]
+
+
+# --------------------------------------------------------------------------- onedrive_write_file vs. Direkt-Upload (D51)
+
+JPEG_B64 = base64.b64encode(b"\xff\xd8\xff\xe0 jpeg").decode()
+
+
+@pytest.mark.parametrize("path", ["/Fotos/a.jpg", "/Docs/Bericht.DOCX", "/Docs/b.pdf", "/Docs/c.ods"])
+async def test_upload_base64_redirects_to_direct_upload(
+    loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, path: str
+) -> None:
+    """Base64 für eine Art, die der Direkt-Upload annimmt: abgelehnt mit Hinweis, noch vor jedem Graph-Aufruf."""
+    text = _err(await _call(loaded_entry, "onedrive_write_file", {"path": path, "base64": JPEG_B64}))
+
+    assert "onedrive_upload_local_file" in text
+    assert text.endswith("(code: use_direct_upload)")
+    assert aioclient_mock.call_count == 0
+    record = _audit(loaded_entry)[0]
+    assert (record["error"], record["path"]) == ("use_direct_upload", path)
+
+
+async def test_upload_base64_allowed_when_replacing(loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Ersetzen kann nur onedrive_write_file (der Direkt-Upload überschreibt nie)."""
+    aioclient_mock.get(str(item_url("/Fotos/a.jpg")), json={**FILE, "name": "a.jpg"})
+    aioclient_mock.get(str(item_url("/Fotos")), json=FOLDER)
+    preview = _ok(await _call(loaded_entry, "onedrive_write_file", {"path": "/Fotos/a.jpg", "base64": JPEG_B64, "overwrite": True}))
+    assert preview["preview"]["replaces"]["name"] == "a.jpg"
+
+
+@pytest.mark.parametrize(
+    ("options", "path"),
+    [
+        ({CONF_ENABLED_TOOLS: sorted(TOOL_NAMES - {"onedrive_upload_local_file"})}, "/Fotos/a.jpg"),  # Tool aus
+        ({CONF_DIRECT_UPLOAD_TYPES: ["pdf"]}, "/Fotos/a.jpg"),  # Gruppe abgeschaltet
+        ({}, "/Notizen/a.md"),  # Text: dafür gibt es den Parameter text
+        ({}, "/Archiv/a.zip"),  # nimmt der Direkt-Upload nicht an
+        ({CONF_DIRECT_UPLOAD_TYPES: "kaputt"}, "/Archiv/a.mp4"),  # unbrauchbare Option: Standard ohne Audio/Video
+    ],
+)
+async def test_upload_base64_allowed_otherwise(
+    hass: HomeAssistant, loaded_entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, options: dict[str, Any], path: str
+) -> None:
+    _set_options(hass, loaded_entry, **options)
+    aioclient_mock.get(str(item_url(path)), status=HTTPStatus.NOT_FOUND)
+    aioclient_mock.get(str(item_url(path.rpartition("/")[0])), json=FOLDER)
+    preview = _ok(await _call(loaded_entry, "onedrive_write_file", {"path": path, "base64": JPEG_B64}))
+    assert preview["preview"]["path"] == path
+
+
+def test_upload_tool_texts() -> None:
+    """Titel und Beschreibungen grenzen die beiden Upload-Tools voneinander ab (D51)."""
+    from custom_components.onedrive_mcp.mcp.tools import direct_upload, organize  # noqa: PLC0415
+
+    assert organize.UPLOAD_TITLE == "Write a text file to OneDrive"
+    assert direct_upload.TITLE == "Upload a local file to OneDrive"
+    assert "onedrive_upload_local_file" in organize.UPLOAD_DESCRIPTION
+    assert "never encode such a file as Base64" in organize.UPLOAD_DESCRIPTION
+    assert "Never encode such a file as Base64 for onedrive_write_file" in direct_upload.DESCRIPTION
+
+
+def test_old_tool_names_map_to_new() -> None:
+    """D52: alte Namen in den Optionen schalten die umbenannten Tools ein bzw. überspringen deren Code."""
+    from custom_components.onedrive_mcp.mcp.registry import enabled_tool_names, skips_confirmation  # noqa: PLC0415
+
+    options = {
+        CONF_ENABLED_TOOLS: ["onedrive_list", "onedrive_upload", "onedrive_request_upload_token", "onedrive_write_file"],
+        CONF_TOOLS_WITHOUT_CONFIRMATION: ["onedrive_upload"],
+    }
+    assert enabled_tool_names(options) == {"onedrive_list", "onedrive_write_file", "onedrive_upload_local_file"}
+    assert skips_confirmation(options, "onedrive_write_file") is True
+    assert skips_confirmation(options, "onedrive_upload_local_file") is False

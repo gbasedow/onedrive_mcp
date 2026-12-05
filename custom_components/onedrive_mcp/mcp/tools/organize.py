@@ -29,6 +29,7 @@ from ...const import (
     UPLOAD_CHUNK_BYTES,
     Permission,
 )
+from ...file_types import GROUP_TEXT, allowed_groups, extension_kind, kind_group
 from ..protocol import Tool, ToolResult
 from ..registry import ToolContext, ToolSpec
 from .common import (
@@ -45,11 +46,12 @@ from .common import (
     single_name,
     tool_error,
 )
+from .direct_upload import NAME as DIRECT_UPLOAD
 from .download import limit_mb
 from .two_step import TOKEN_SCHEMA, TWO_STEP, Plan, id_url, run_two_step, summary_with_path
 
 CREATE_FOLDER: Final = "onedrive_create_folder"
-UPLOAD: Final = "onedrive_upload"
+UPLOAD: Final = "onedrive_write_file"
 MOVE: Final = "onedrive_move"
 RENAME: Final = "onedrive_rename"
 
@@ -148,7 +150,7 @@ def _build_create_folder(context: ToolContext) -> Tool:
     )
 
 
-# --------------------------------------------------------------------------- onedrive_upload
+# --------------------------------------------------------------------------- onedrive_write_file
 
 
 def _content(arguments: dict[str, Any], max_bytes: int) -> bytes:
@@ -173,6 +175,38 @@ def _content(arguments: dict[str, Any], max_bytes: int) -> bytes:
     return data
 
 
+UPLOAD_TITLE: Final = "Write a text file to OneDrive"
+# D51: Hauptzweck ist Text, den Claude selbst schreibt; vorhandene Dateien gehen über den Direkt-Upload.
+UPLOAD_DESCRIPTION: Final = (
+    "Write a file to a path in OneDrive, mainly text you compose yourself (notes, Markdown, CSV): pass it as text "
+    "(stored as UTF-8). A file that already exists in your working environment (photo, scan, PDF, Office or OpenDocument "
+    "file, text file) goes through onedrive_upload_local_file instead, if that tool is available: never encode such a "
+    "file as Base64. base64 is only the fallback for other formats, or to replace an existing file. An existing file is "
+    "only replaced with overwrite=true (its old version stays in the OneDrive version history). Missing parent folders are "
+    f"created if enabled. {TWO_STEP}"
+)
+USE_DIRECT_UPLOAD_MESSAGE: Final = (
+    "Files of this type go through onedrive_upload_local_file: request an upload address and send the file from your "
+    "working environment, never as Base64 through the chat"
+)
+
+
+def _check_direct_upload(context: ToolContext, arguments: dict[str, Any], path: str, overwrite: bool) -> None:
+    """Base64 für eine Art, die der Direkt-Upload annimmt, ablehnen (D51); Ersetzen (overwrite) kann nur dieses Tool."""
+    if arguments.get("base64") is None or overwrite:
+        return
+    # Erst hier importiert: registry lädt dieses Modul, bevor es enabled_tool_names definiert.
+    from ..registry import enabled_tool_names  # noqa: PLC0415
+
+    options = context.options()
+    if DIRECT_UPLOAD not in enabled_tool_names(options):
+        return
+    kind = extension_kind(path.rpartition("/")[2])
+    if kind is None or kind_group(kind) == GROUP_TEXT or kind_group(kind) not in allowed_groups(options):
+        return
+    raise ArgumentError(USE_DIRECT_UPLOAD_MESSAGE, code="use_direct_upload", path=path)
+
+
 def _build_upload(context: ToolContext) -> Tool:
     async def handler(arguments: dict[str, Any]) -> ToolResult:
         try:
@@ -182,6 +216,7 @@ def _build_upload(context: ToolContext) -> Tool:
             overwrite = arguments.get("overwrite", False)
             if not isinstance(overwrite, bool):
                 raise ArgumentError("overwrite must be true or false", path=path)
+            _check_direct_upload(context, arguments, path, overwrite)
             max_bytes = limit_mb(context.options(), CONF_MAX_UPLOAD_MB, DEFAULT_MAX_UPLOAD_MB) * MEBIBYTE
             data = _content(arguments, max_bytes)
         except ArgumentError as err:
@@ -223,18 +258,20 @@ def _build_upload(context: ToolContext) -> Tool:
 
     return Tool(
         name=UPLOAD,
-        title="Upload file to OneDrive",
-        description=(
-            "Upload a file to a path in OneDrive. Give the content either as text (stored as UTF-8) or as base64 "
-            "(binary files). An existing file is only replaced with overwrite=true (its old version stays in the "
-            f"OneDrive version history). Missing parent folders are created if enabled. {TWO_STEP}"
-        ),
+        title=UPLOAD_TITLE,
+        description=UPLOAD_DESCRIPTION,
         input_schema={
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": 'Target file path, e.g. "/Documents/notes.txt".'},
                 "text": {"type": "string", "description": "File content as text (UTF-8). Use either text or base64."},
-                "base64": {"type": "string", "description": "File content as Base64. Use either text or base64."},
+                "base64": {
+                    "type": "string",
+                    "description": (
+                        "File content as Base64, only for formats onedrive_upload_local_file does not accept or to "
+                        "replace a file. Use either text or base64."
+                    ),
+                },
                 "overwrite": {"type": "boolean", "description": "Replace an existing file. Default: false.", "default": False},
                 "confirm_token": TOKEN_SCHEMA,
             },

@@ -56,7 +56,7 @@ custom_components/onedrive_mcp/upload_http.py :: DirectUploadView (/api/onedrive
         ▼
 client/graph.py ──▶ Microsoft Graph (Upload in den Ordner per ID, conflictBehavior=rename)
 ```
-Das Token stellt `onedrive_request_upload_token` aus (über den MCP-Weg oben); ohne offenes Token antwortet der
+Das Token stellt `onedrive_upload_local_file` aus (über den MCP-Weg oben); ohne offenes Token antwortet der
 Endpunkt 404.
 
 Zwei getrennte Auth-Schichten – nicht verwechseln:
@@ -72,14 +72,14 @@ Zwei getrennte Auth-Schichten – nicht verwechseln:
 | onedrive_list               | READ  | Ordnerinhalt auflisten                      |
 | onedrive_search             | READ  | Dateien/Ordner suchen (ganzes Laufwerk/Pfad) |
 | onedrive_download           | READ  | Datei lesen/herunterladen                   |
-| onedrive_upload             | ORGANIZE | Datei an beliebigem Pfad hochladen       |
+| onedrive_write_file             | ORGANIZE | Textdatei (selbst verfasst) an beliebigem Pfad schreiben; Base64 nur für andere Formate oder zum Ersetzen (D51; Name seit 1.3.0, D52) |
 | onedrive_create_folder      | ORGANIZE | Ordner anlegen                           |
 | onedrive_move               | ORGANIZE | Datei/Ordner verschieben                  |
 | onedrive_rename             | ORGANIZE | Datei/Ordner umbenennen                   |
 | onedrive_delete             | DELETE | Datei/Ordner löschen                        |
 | onedrive_restore            | ORGANIZE | Datei/Ordner aus dem Papierkorb wiederherstellen (M7) |
 | onedrive_get_audit_log      | READ  | Audit-Log abrufen                           |
-| onedrive_request_upload_token | ORGANIZE | Einmal-Token für den Direkt-Upload aus der Arbeitsumgebung (M8) |
+| onedrive_upload_local_file | ORGANIZE | Einmal-Token für den Direkt-Upload vorhandener Dateien aus der Arbeitsumgebung (M8; Dateiarten D51, Name D52) |
 
 Stufen R/O/D wie in `const.py::Permission`. Default aktiv: nur READ-Tools (D10).
 ORGANIZE/DELETE-Tools verlangen per Default einen Bestätigungscode (D8), außer
@@ -126,7 +126,7 @@ Graph-Client über `aioresponses` oder ähnliches gemockt. CI-Workflow siehe
 | M5 | DELETE-Tool (in vorhandene Schalter und Bestätigungs-Ausnahmen eingereiht), nur Papierkorb, Tageslimit (D30–D33) | erledigt (0.4.0) |
 | M6 | Veröffentlichung vorbereitet (Marketplace/HACS, `hacs.json`, Kategorie, CI-Abgleich, nächtliche Prüfung), README, Zwei-Schritt-Modul, Audit-Ergänzungen (D34–D37) | erledigt (0.5.0) |
 | M7 | `onedrive_restore` (Wiederherstellen aus dem Papierkorb über die `item_id` aus dem Audit-Log, D38–D41), Icon (D42) | erledigt (0.6.0, Korrekturen 0.6.1–0.6.3 nach den Live-Tests, D43–D45); live getestet, 1.0.0 als erstes Release (D35, D42) |
-| M8 | Direkt-Upload aus der Arbeitsumgebung: `onedrive_request_upload_token`, Upload-Endpunkt mit Einmal-Token (D46); Spike Probe-Endpunkt (D47), Umsetzung (D48); jeder Ordner und Sensor (D49) | erledigt (1.1.0, 1.2.0) |
+| M8 | Direkt-Upload aus der Arbeitsumgebung: `onedrive_upload_local_file`, Upload-Endpunkt mit Einmal-Token (D46); Spike Probe-Endpunkt (D47), Umsetzung (D48); jeder Ordner und Sensor (D49) | erledigt (1.1.0, 1.2.0) |
 
 ## 8. Risiken
 

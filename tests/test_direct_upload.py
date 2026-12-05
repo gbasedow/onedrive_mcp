@@ -1,4 +1,4 @@
-"""Direkt-Upload (M8, D46, D48, D49): ``onedrive_request_upload_token`` und der Upload-Endpunkt in Home Assistant.
+"""Direkt-Upload (M8, D46, D48, D49): ``onedrive_upload_local_file`` und der Upload-Endpunkt in Home Assistant.
 
 Der Endpunkt läuft mit echter Sperrschwelle der IP-Sperre (wie ``test_auth_ban``): Fehlversuche mit falschem Token
 zählen nur, solange ein Token offen ist.
@@ -6,7 +6,9 @@ zählen nur, solange ein Token offen ist.
 
 from __future__ import annotations
 
+import io
 import json
+import zipfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from http import HTTPStatus
 from types import MappingProxyType
@@ -23,6 +25,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 from custom_components.onedrive_mcp.client.graph import child_content_url, child_upload_session_url, children_url, item_url
 from custom_components.onedrive_mcp.const import (
     CONF_DIRECT_UPLOAD_MAX_MB,
+    CONF_DIRECT_UPLOAD_TYPES,
     CONF_ENABLED_TOOLS,
     CONF_TOOLS_WITHOUT_CONFIRMATION,
     CONF_UPLOAD_TOKEN_TTL_MIN,
@@ -38,7 +41,7 @@ from custom_components.onedrive_mcp.upload_http import NOT_FOUND_TEXT, upload_pa
 from .conftest import rpc
 
 THRESHOLD = 3
-TOOL = "onedrive_request_upload_token"
+TOOL = "onedrive_upload_local_file"
 FOLDER_ID = "ABC123!101"
 FOLDER = {
     "id": FOLDER_ID,
@@ -135,7 +138,7 @@ def _err(result: dict[str, Any]) -> str:
     return text
 
 
-# --------------------------------------------------------------------------- onedrive_request_upload_token
+# --------------------------------------------------------------------------- onedrive_upload_local_file
 
 
 async def test_tool_is_off_by_default(hass: HomeAssistant, loaded_entry: MockConfigEntry) -> None:
@@ -182,7 +185,10 @@ async def test_preview_then_token(hass: HomeAssistant, entry: MockConfigEntry, a
         "action": "request_upload_token",
         "destination": "/Obsidian/Attachments",  # Pfad, wie OneDrive ihn führt
         "max_bytes": 20 * 1024 * 1024,
-        "allowed_types": ["jpeg", "png", "gif", "webp", "heic", "pdf"],
+        "allowed_extensions": [  # D51: Standard ohne Audio/Video
+            *("jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "tif", "tiff", "bmp", "pdf"),
+            *("docx", "xlsx", "pptx", "odt", "ods", "odp", "txt", "md", "csv", "tsv", "json"),
+        ],
         "if_name_exists": "OneDrive picks a free name (nothing is overwritten)",
         "token_valid_minutes": 2,
     }
@@ -445,6 +451,70 @@ async def test_pdf_upload(ban_client: TestClient, entry: MockConfigEntry, aiocli
     assert resp.status == 201
 
 
+def _docx(*extra: tuple[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            '<Types><Override PartName="/word/document.xml" '
+            'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+        )
+        archive.writestr("word/document.xml", "<w:document/>")
+        for name, data in extra:
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("name", "data"),
+    [
+        ("Bericht%20M8.docx", _docx()),
+        ("Notiz.md", "# Notiz\n\nÄnderung ✓\n".encode()),
+        ("Daten.csv", "Name;Betrag\r\nMüller;12,50 €\r\n".encode("cp1252")),
+    ],
+)
+async def test_upload_office_and_text(
+    ban_client: TestClient, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker, name: str, data: bytes
+) -> None:
+    """D51: Office-Dateien ohne Makros und Textdateien gehen über den Direkt-Upload, Bytes unverändert."""
+    plain = name.replace("%20", " ")
+    token = _issue(entry)
+    aioclient_mock.put(str(child_content_url(FOLDER_ID, plain)), status=HTTPStatus.CREATED, json=_uploaded(plain, len(data)))
+    resp = await _post(ban_client, entry.entry_id, data, _headers(token, name))
+    assert resp.status == 201, await resp.text()
+    assert aioclient_mock.mock_calls[-1][2] == data
+
+
+async def test_office_with_macros_rejected(ban_client: TestClient, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker) -> None:
+    """Makros: 415 ``macros_not_allowed``, nichts geht zu OneDrive; das Token ist mit dem Lesen verbraucht."""
+    token = _issue(entry)
+    data = _docx(("word/vbaProject.bin", b"\xd0\xcf\x11\xe0"))
+    resp = await _post(ban_client, entry.entry_id, data, _headers(token, "Makro.docx"))
+    assert resp.status == 415
+    body = await resp.json()
+    assert body["error"] == "macros_not_allowed"
+    assert "macros" in body["message"]
+    assert aioclient_mock.call_count == 0
+    assert entry.runtime_data.uploads.peek(token) is None
+    assert _audit(entry)[0]["error"] == "macros_not_allowed"
+
+
+async def test_switched_off_group_keeps_token(
+    hass: HomeAssistant, ban_client: TestClient, entry: MockConfigEntry, aioclient_mock: AiohttpClientMocker
+) -> None:
+    """Eine abgeschaltete Gruppe gilt wie eine unbekannte Endung (415, Token bleibt); die Meldung nennt das Erlaubte."""
+    hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_DIRECT_UPLOAD_TYPES: ["images"]})
+    token = _issue(entry)
+    resp = await _post(ban_client, entry.entry_id, PDF, _headers(token, "scan.pdf"))
+    assert resp.status == 415
+    body = await resp.json()
+    assert body["error"] == "type_not_allowed"
+    assert "jpg" in body["message"]
+    assert "pdf" not in body["message"]
+    assert entry.runtime_data.uploads.peek(token) is not None
+    assert aioclient_mock.call_count == 0
+
+
 @pytest.mark.parametrize(
     ("name", "status", "code"),
     [
@@ -452,6 +522,8 @@ async def test_pdf_upload(ban_client: TestClient, entry: MockConfigEntry, aiocli
         ("../x.jpg", 400, "invalid_filename"),
         ("a%2Fb.jpg", 400, "invalid_filename"),
         ("tool.exe", 415, "type_not_allowed"),
+        ("alt.doc", 415, "type_not_allowed"),
+        ("film.mp4", 415, "type_not_allowed"),  # Audio/Video standardmäßig aus
     ],
 )
 async def test_bad_filename_keeps_token(

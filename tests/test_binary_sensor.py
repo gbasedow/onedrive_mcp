@@ -14,7 +14,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from custom_components.onedrive_mcp.const import CONF_ENABLED_TOOLS
 from custom_components.onedrive_mcp.direct_upload import UploadTokens
 
-TOOL = "onedrive_request_upload_token"
+TOOL = "onedrive_upload_local_file"
 
 
 class _Clock:

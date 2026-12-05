@@ -494,3 +494,46 @@ Auftrag des Nutzers nach dem Live-Test (2026-12-05).
   „Internal error in tool“ (Protokollebene) sowie die Antworten des Upload-Endpunkts (dort steht der Code schon im
   JSON-Feld `error`).
 - **Version:** 1.2.1 (Korrektur, keine Änderung an Optionen oder Entry-Daten).
+
+## D51 – Direkt-Upload für möglichst viele Dateiarten, klare Wahl des Upload-Tools (1.3.0)
+Wunsch des Nutzers (2026-12-05): den Direkt-Upload „möglichst universell, wo es sinnvoll ist“ nutzen; Claude soll ohne
+Nachdenken das richtige Upload-Tool wählen. Ergänzt D46 (dort nur Bilder und PDF).
+- **Grundsatz:** Angenommen wird, was sich an den Bytes sicher erkennen lässt und beim Öffnen keinen Code ausführt. Die
+  Endung legt die Art fest, der Inhalt muss passen (`file_types.py`, ohne HA-Imports).
+- **Gruppen** (Option `direct_upload_types`, je Gruppe abschaltbar; fehlt die Option: alle außer Audio/Video):
+  Bilder (JPEG, PNG, GIF, WebP, HEIC, neu TIFF und BMP mit DIB-Kopf-Prüfung), PDF, Office (DOCX/XLSX/PPTX: ZIP mit
+  `[Content_Types].xml` des passenden Hauptteils), OpenDocument (ODT/ODS/ODP: `mimetype` als erster ZIP-Eintrag), Text
+  (TXT/MD/CSV/TSV/JSON: UTF-8 oder Windows-1252 für CSV aus Excel, ohne Nullbytes und Steuerzeichen), Audio/Video
+  (MP3, M4A, MP4, MOV über ID3/MPEG-Frame bzw. `ftyp`-Marke).
+- **Makros:** Office mit `vbaProject.bin`, ActiveX oder „macroEnabled“-Inhaltstyp und OpenDocument mit `Basic/` oder
+  `Scripts/` → 415 `macros_not_allowed` (Token verbraucht, wie bei `type_mismatch`).
+- **Nie:** Programme und Skripte, `.docm` & Co., die alten Formate DOC/XLS/PPT (Makros ohne vollständiges Einlesen nicht
+  sicher erkennbar), HTML und SVG (Skripte), Archive (Inhalt nicht prüfbar). Unbekannte Endung oder abgeschaltete
+  Gruppe → 415 `type_not_allowed` vor dem Lesen (Token bleibt); die Meldung nennt die erlaubten Endungen.
+- **Prüfung ohne Parser-Risiko:** Im ZIP werden nur Verzeichnis und `[Content_Types].xml` bzw. `mimetype` gelesen
+  (höchstens 1 MiB je Eintrag), der Inhaltstyp per Bytevergleich statt XML-Parser. Die Prüfung läuft im Executor, die
+  Textprüfung auf den Bytes (51 MB in rund 0,2 s).
+- **Wahl des Tools:** Titel „Upload a local file to OneDrive“ (`onedrive_upload_local_file`, erste Wahl für jede
+  vorhandene Datei) und „Write a text file to OneDrive“ (`onedrive_write_file`, selbst verfasster Text, Ersetzen,
+  Base64 nur für andere Formate); die Beschreibungen verweisen aufeinander. Die Server-Anweisungen nennen die Regel nur,
+  wenn beide Tools eingeschaltet sind (sie werden je `initialize` gebildet, die Tool-Beschreibungen dagegen einmal).
+  Die Tool-Namen bleiben (in den Optionen gespeichert).
+- **Schutz:** `onedrive_write_file` lehnt `base64` für eine Endung ab, die der eingeschaltete Direkt-Upload annimmt
+  (`use_direct_upload`, vor jedem Graph-Aufruf) – nicht beim Ersetzen (`overwrite=true`, das kann der Direkt-Upload
+  nicht) und nicht für Text (dafür gibt es `text`). Die Bytes sind dann schon durch den Chat gelaufen; der Schutz lenkt
+  nur für den nächsten Versuch um.
+- **Version:** 1.3.0 (neue Option mit Voreinstellung, geändertes Verhalten; Entry-Daten unverändert).
+
+## D52 – Upload-Tools umbenannt (1.3.0)
+Der Nutzer gibt die Umbenennung frei (2026-12-05; Konfiguration neu setzen wäre in Ordnung). Neben Titel und
+Beschreibung (D51) lenkt auch der Name die Wahl des Modells:
+- `onedrive_request_upload_token` → **`onedrive_upload_local_file`** (Titel „Upload a local file to OneDrive“): der Name
+  sagt, wofür das Tool da ist, nicht, wie es intern arbeitet.
+- `onedrive_upload` → **`onedrive_write_file`** (Titel „Write a text file to OneDrive“): Schreiben von Inhalt, den
+  Claude selbst erzeugt, und Ersetzen; Base64 bleibt für andere Formate, deshalb nicht `…_text_file`.
+- **Ohne Migration:** `RENAMED_TOOLS` in `mcp/registry.py` bildet alte Namen in `enabled_tools` und
+  `tools_without_confirmation` auf die neuen ab (Laufzeit und Vorbelegung des Dialogs); beim nächsten Speichern stehen
+  nur noch die neuen Namen in den Optionen. Entry-Daten und Version des Entries bleiben.
+- Alte Audit-Einträge behalten den alten Namen. Das Feld `action` der Vorschau bleibt `request_upload_token`.
+- Im MCP-Client erscheinen die neuen Namen nach dem erneuten Verbinden; pro Tool gesetzte Freigaben im Client und
+  Skills/Prompts mit den alten Namen passt der Nutzer an.

@@ -1,7 +1,7 @@
 """Upload-Endpunkt für den Direkt-Upload (M8, D46, D48): ``POST /api/onedrive_mcp/<entry_id>/upload``.
 
 Die Arbeitsumgebung von claude.ai hat kein HA-Token; der Endpunkt prüft deshalb nicht HAs Anmeldung, sondern allein das
-Einmal-Token aus ``onedrive_request_upload_token`` (Header ``X-Upload-Token``, nie in der URL).
+Einmal-Token aus ``onedrive_upload_local_file`` (Header ``X-Upload-Token``, nie in der URL).
 
 Ablauf je Anfrage:
 
@@ -12,8 +12,9 @@ Ablauf je Anfrage:
 3. Gültiges Token: Dateiname (Header ``X-Upload-Filename``, prozentkodiertes UTF-8) und angekündigte Größe prüfen. Fehler
    hier verbrauchen das Token nicht (Antwort als JSON mit ``error``).
 4. Token verbrauchen, Body gestreamt lesen (nie mehr als die Grenze; HAs 16-MiB-Grenze gilt nur für ``request.read``),
-   Typ an den Bytes prüfen (muss zur Endung passen), nur im Arbeitsspeicher, sofort zu OneDrive: in den Ordner aus dem
-   Token **über dessen Element-ID**, bei vergebenem Namen vergibt OneDrive einen freien (``conflictBehavior=rename``).
+   Art an den Bytes prüfen (muss zur Endung passen und in den Optionen erlaubt sein, D51: ``file_types.py``), nur im
+   Arbeitsspeicher, sofort zu OneDrive: in den Ordner aus dem Token **über dessen Element-ID**, bei vergebenem Namen
+   vergibt OneDrive einen freien (``conflictBehavior=rename``).
 5. Antwort ``201`` mit dem tatsächlichen Pfad; Audit-Eintrag ``tool="upload_endpoint"`` ohne Inhalt und ohne Token.
 
 Geloggt werden nie Token, Dateiname oder Inhalt.
@@ -48,7 +49,8 @@ from .const import (
     UPLOAD_CHUNK_BYTES,
     Permission,
 )
-from .direct_upload import ALLOWED_TYPES, PendingUpload, detect_type, extension_type
+from .direct_upload import PendingUpload
+from .file_types import MACROS_NOT_ALLOWED, allowed_extensions, allowed_groups, check_content, extension_kind, kind_group
 from .mcp.registry import enabled_tool_names
 from .mcp.tools.common import MAX_NEW_NAME_CHARS, item_path, item_summary, join_path
 from .mcp.tools.direct_upload import NAME as TOOL_NAME
@@ -84,8 +86,11 @@ class UploadError(Exception):
         self.message = message
 
 
-def parse_filename(raw: str | None) -> tuple[str, str]:
-    """Dateiname aus dem Header prüfen; gibt (Name, erwarteter Typ) zurück oder wirft :class:`UploadError`."""
+def parse_filename(raw: str | None, groups: tuple[str, ...]) -> tuple[str, str]:
+    """Dateiname aus dem Header prüfen; gibt (Name, erwartete Art) zurück oder wirft :class:`UploadError`.
+
+    ``groups``: eingeschaltete Gruppen von Dateiarten (D51); eine bekannte, aber abgeschaltete Art ist nicht erlaubt.
+    """
     if raw is None or not raw.strip():
         raise UploadError(HTTPStatus.BAD_REQUEST, "filename_missing", f"Header {HEADER_UPLOAD_FILENAME} with the file name is missing")
     if len(raw) > MAX_FILENAME_HEADER_CHARS:
@@ -103,12 +108,12 @@ def parse_filename(raw: str | None) -> tuple[str, str]:
         normalize_path("/" + name)
     except InvalidPathError as err:
         raise UploadError(HTTPStatus.BAD_REQUEST, "invalid_filename", f"Invalid file name: {err}") from err
-    expected = extension_type(name)
-    if expected is None:
+    expected = extension_kind(name)
+    if expected is None or kind_group(expected) not in groups:
         raise UploadError(
             HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
             "type_not_allowed",
-            "Only these file types are allowed: " + ", ".join(ALLOWED_TYPES) + " (by file extension and content)",
+            "Only these file extensions are allowed: " + ", ".join(allowed_extensions(groups)) + " (the content must match the extension)",
         )
     return name, expected
 
@@ -143,7 +148,7 @@ class DirectUploadView(HomeAssistantView):
             return _not_found()
 
         try:
-            name, expected = parse_filename(request.headers.get(HEADER_UPLOAD_FILENAME))
+            name, expected = parse_filename(request.headers.get(HEADER_UPLOAD_FILENAME), allowed_groups(entry.options))
             max_bytes = direct_upload_max_bytes(entry.options)
             if request.content_length is not None and request.content_length > max_bytes:
                 raise UploadError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "too_large", _too_large_text(max_bytes))
@@ -156,11 +161,9 @@ class DirectUploadView(HomeAssistantView):
             return _not_found()
         try:
             data = await _read_limited(request, max_bytes)
-            detected = detect_type(data)
-            if detected != expected:
-                raise UploadError(
-                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "type_mismatch", f"The content is not a {expected} file as the name {name!r} says"
-                )
+            # ZIP-Verzeichnis und Text prüfen kostet bei großen Dateien Rechenzeit: nicht in der Ereignisschleife.
+            if (problem := await hass.async_add_executor_job(check_content, expected, data)) is not None:
+                raise UploadError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, problem, _content_text(problem, expected, name))
             async with asyncio.timeout(TOOL_CALL_TIMEOUT_S):
                 item = await _upload(runtime.graph, pending.folder_id, name, data)
         except UploadError as err:
@@ -212,6 +215,12 @@ async def _read_limited(request: web.Request, max_bytes: int) -> bytes:
 
 def _public(summary: dict[str, Any]) -> dict[str, Any]:
     return {key: summary[key] for key in ("size", "id", "modified") if key in summary}
+
+
+def _content_text(problem: str, kind: str, name: str) -> str:
+    if problem == MACROS_NOT_ALLOWED:
+        return f"{name!r} contains macros or ActiveX controls; such files are not accepted (save it without macros)"
+    return f"The content is not a {kind} file as the name {name!r} says"
 
 
 def _too_large_text(max_bytes: int) -> str:

@@ -39,7 +39,7 @@ PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR]
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Endpunkt einmal registrieren; er bedient alle Entries dieser Domain."""
     hass.http.register_view(McpView())
-    # Direkt-Upload (M8, D46): nur mit Einmal-Token aus onedrive_request_upload_token.
+    # Direkt-Upload (M8, D46): nur mit Einmal-Token aus onedrive_upload_local_file.
     hass.http.register_view(DirectUploadView())
     return True
 

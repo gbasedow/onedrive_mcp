@@ -3,13 +3,15 @@
 Home-Assistant-Custom-Integration mit eigenem MCP-Server: Claude (claude.ai, Claude Code) liest und verwaltet dein
 persönliches Microsoft OneDrive – an beliebigem Pfad, nicht nur in einem App-Ordner. Lesen, suchen, Dateien lesen
 (Text, Bilder, PDF-Text), Ordner anlegen, hochladen, verschieben, umbenennen, in den Papierkorb legen und daraus
-wiederherstellen, Fotos und PDFs direkt aus Claudes Arbeitsumgebung hochladen; jede Änderung mit Vorschau und
+wiederherstellen, Fotos, PDFs, Office- und Textdateien direkt aus Claudes Arbeitsumgebung hochladen; jede Änderung mit Vorschau und
 Bestätigungscode, jeder Aufruf im Audit-Log.
 
-> **Stand: 1.2.0.** Die zehn Tools aus 1.0.0 sind mit einem echten OneDrive getestet. Neu seit 1.1.0 ist der
-> [Direkt-Upload](#direkt-upload-fotos-scans-pdfs) (`onedrive_request_upload_token`); dessen Weg bis Home Assistant ist
-> aus der Arbeitsumgebung getestet, der Upload zu OneDrive noch nicht. Updates kommen über Releases (siehe
-> [`CHANGELOG.md`](CHANGELOG.md)).
+> **Stand: 1.3.0.** Die zehn Tools aus 1.0.0 sind mit einem echten OneDrive getestet, der
+> [Direkt-Upload](#direkt-upload-fotos-scans-dokumente) (`onedrive_upload_local_file`) mit Bildern und PDFs (1.2.0).
+> Seit 1.3.0 nimmt er auch Office-, OpenDocument- und Textdateien an; diese Arten sind noch nicht live getestet.
+> In 1.3.0 umbenannt: `onedrive_upload` → `onedrive_write_file`, `onedrive_request_upload_token` →
+> `onedrive_upload_local_file` (gespeicherte Schalter gelten weiter, siehe [`CHANGELOG.md`](CHANGELOG.md)).
+> Updates kommen über Releases (siehe [`CHANGELOG.md`](CHANGELOG.md)).
 
 ## Inhalt
 
@@ -116,12 +118,12 @@ Unterhaltung.
 | `onedrive_download`      | Lesen   | Datei lesen (Text, Bild, PDF-Text)       | an       |
 | `onedrive_get_audit_log` | Lesen   | Audit-Log abrufen                        | an       |
 | `onedrive_create_folder` | Ändern  | Ordner anlegen                           | aus      |
-| `onedrive_upload`        | Ändern  | Datei hochladen                          | aus      |
+| `onedrive_write_file`    | Ändern  | Textdatei schreiben (selbst verfasst)    | aus      |
 | `onedrive_move`          | Ändern  | Datei/Ordner verschieben                 | aus      |
 | `onedrive_rename`        | Ändern  | Datei/Ordner umbenennen                  | aus      |
 | `onedrive_delete`        | Löschen | Datei/Ordner in den Papierkorb legen     | aus      |
 | `onedrive_restore`       | Ändern  | Datei/Ordner aus dem Papierkorb zurück   | aus      |
-| `onedrive_request_upload_token` | Ändern | Einmal-Adresse für den Direkt-Upload | aus |
+| `onedrive_upload_local_file` | Ändern | Vorhandene Datei hochladen (Direkt-Upload) | aus |
 
 Pfade beginnen immer an der OneDrive-Wurzel (`/`), z. B. `/Dokumente/Rechnungen/2026`. Groß-/Kleinschreibung spielt
 für OneDrive keine Rolle.
@@ -165,9 +167,12 @@ Claude:  onedrive_create_folder {"path": "/Projekte/2027", "confirm_token": "eyJ
 ```
 
 - `onedrive_create_folder(path)` – Ordner anlegen, fehlende Zwischenordner ebenfalls (abschaltbar).
-- `onedrive_upload(path, text | base64, overwrite=false)` – Datei hochladen, als Text (UTF-8) oder Base64; bis 10 MB
-  (einstellbar bis 50 MB), über 4 MB in Teilstücken. Eine vorhandene Datei wird nur mit `overwrite=true` ersetzt; die
-  alte Fassung bleibt im Versionsverlauf von OneDrive.
+- `onedrive_write_file(path, text | base64, overwrite=false)` – Datei schreiben, vor allem Text, den Claude selbst
+  verfasst (Notizen, Markdown, CSV); bis 10 MB (einstellbar bis 50 MB), über 4 MB in Teilstücken. Eine vorhandene
+  Datei wird nur mit `overwrite=true` ersetzt; die alte Fassung bleibt im Versionsverlauf von OneDrive. Dateien, die
+  der [Direkt-Upload](#direkt-upload-fotos-scans-dokumente) annimmt, lehnt es als Base64 ab (`use_direct_upload`),
+  solange dieser eingeschaltet ist – außer zum Ersetzen (`overwrite=true`), das kann nur dieses Tool. Base64 bleibt für
+  andere Formate (z. B. ZIP).
   *Beispiel:* `{"path": "/Notizen/Idee.md", "text": "# Idee\n…"}`
 - `onedrive_move(path, destination)` – in einen vorhandenen Ordner verschieben, der Name bleibt.
   *Beispiel:* `{"path": "/Downloads/Rechnung.pdf", "destination": "/Dokumente/Rechnungen"}`
@@ -190,14 +195,14 @@ Claude:  onedrive_create_folder {"path": "/Projekte/2027", "confirm_token": "eyJ
   *Beispiel:* „Stell den gestern gelöschten Ordner /Projekte/Alt wieder her" → Claude sucht im Audit-Log die
   `item_id` → `{"item_id": "ED94…!s96f4…"}`
 
-### Direkt-Upload (Fotos, Scans, PDFs)
+### Direkt-Upload (Fotos, Scans, Dokumente)
 
 In der Arbeitsumgebung von claude.ai (dort, wo Claude Dateien wie Fotos bearbeitet) werden größere Base64-Inhalte
-unbemerkt abgeschnitten; `onedrive_upload` taugt dort nur für kleine Dateien. Der Direkt-Upload schickt die Datei
+unbemerkt abgeschnitten; `onedrive_write_file` taugt dort nur für kleine Dateien. Der Direkt-Upload schickt die Datei
 stattdessen per HTTPS aus der Arbeitsumgebung an Home Assistant und von dort sofort zu OneDrive – nie als Text durch
 den Chat.
 
-1. `onedrive_request_upload_token(destination)` – Zielordner angeben; nach Vorschau und Bestätigung (wie oben) liefert
+1. `onedrive_upload_local_file(destination)` – Zielordner angeben; nach Vorschau und Bestätigung (wie oben) liefert
    das Tool eine Upload-Adresse und ein **Einmal-Token** (Standard 2 Minuten gültig).
 2. Claude schickt die Datei aus der Arbeitsumgebung an diese Adresse:
 
@@ -210,8 +215,17 @@ den Chat.
    schicken (`Beleg%20M%C3%BCller.jpg`).
 
 Regeln:
-- Nur **JPEG, PNG, WebP, GIF, HEIC und PDF**, an den Bytes geprüft; die Endung muss zum Inhalt passen. Bis 20 MB
-  (einstellbar bis 50 MB).
+- Erlaubte Dateiarten (seit 1.3.0, im Konfigurationsdialog je Gruppe abschaltbar), an den Bytes geprüft; die Endung
+  muss zum Inhalt passen:
+  - **Bilder:** JPEG, PNG, GIF, WebP, HEIC, TIFF, BMP
+  - **PDF**
+  - **Office ohne Makros:** DOCX, XLSX, PPTX
+  - **OpenDocument ohne Makros:** ODT, ODS, ODP
+  - **Textdateien:** TXT, MD, CSV, TSV, JSON (UTF-8 oder Windows-1252, z. B. CSV aus Excel)
+  - **Audio und Video:** MP3, M4A, MP4, MOV – standardmäßig **aus**
+- **Nie angenommen:** Programme und Skripte, Office-Dateien mit Makros oder ActiveX (Fehler `macros_not_allowed`), die
+  alten Formate DOC, XLS und PPT, HTML, SVG und Archive.
+- Bis 20 MB (einstellbar bis 50 MB).
 - In **jeden vorhandenen Ordner** (seit 1.2.0); welcher, zeigt die Vorschau, freigegeben wird er mit dem
   Bestätigungscode.
 - Gibt es den Namen schon, vergibt OneDrive einen freien (z. B. `Beleg 1.jpg`); **überschrieben wird nie**.
@@ -245,6 +259,7 @@ sofort, ohne Neuladen):
 | Tageslimit fürs Löschen (Elemente) | 0–100 000 je Kalendertag; ein Ordner zählt mit seinem Inhalt; 0 = ohne Limit | 0 |
 | Direkt-Upload: Token gültig für | 1–30 Minuten | 2 |
 | Direkt-Upload: maximale Dateigröße | 1–50 MB | 20 MB |
+| Direkt-Upload: erlaubte Dateiarten | Bilder, PDF, Office, OpenDocument, Text, Audio/Video | alle außer Audio/Video |
 
 ## Sicherheit und Risiken
 
@@ -303,12 +318,16 @@ schauen; das Zugriffstoken für Claude Code nicht weitergeben.
 - **Löschvorschau:** Der Inhalt eines Ordners wird bis 1000 Elemente bzw. 200 aufgelistete Unterordner gezählt;
   darüber steht `count_complete: false`, und mit gesetztem Tageslimit wird ein solcher Ordner abgelehnt.
 - **Große Uploads** über 4 MB laufen in Teilstücken über eine Upload-Session; mit einem echten OneDrive ist das über
-  den Direkt-Upload getestet (7 MB, unverändert angekommen), bei `onedrive_upload` nur mit nachgestellten Antworten.
+  den Direkt-Upload getestet (7 MB, unverändert angekommen), bei `onedrive_write_file` nur mit nachgestellten Antworten.
 - **Direkt-Upload:** Live getestet (1.2.0) über Nabu Casa aus Claude Code im Web: Dateien bis 7 MB kamen Byte für Byte
   unverändert in OneDrive an, der Weg bis Home Assistant ist bis 20 MB getestet (Spike 1.1.0b1); über 20 MB ist nichts
   getestet. Automatisches Umbenennen, Typprüfung, Größenlimit, Einmal-Token und Ablauf verhalten sich wie beschrieben.
   Arbeitsumgebungen mit eingeschränktem Netz brauchen die HA-Adresse auf ihrer Freigabeliste (sonst meldet der Proxy
-  `CONNECT tunnel failed, response 403`, Home Assistant wird gar nicht erreicht).
+  `CONNECT tunnel failed, response 403`, Home Assistant wird gar nicht erreicht). Die Arten aus 1.3.0 (Office,
+  OpenDocument, Text, TIFF, BMP, Audio/Video) sind nur mit nachgestellten Antworten getestet.
+- **Erkennung der Dateiarten:** Geprüft wird der Aufbau der Datei (Signatur, bei Office/OpenDocument das Verzeichnis im
+  ZIP), nicht ihr vollständiger Inhalt; eine beschädigte Datei mit richtigem Aufbau wird angenommen. Makros erkennt die
+  Integration an den bekannten Stellen (`vbaProject.bin`, ActiveX, „macroEnabled“, `Basic/`, `Scripts/`).
 - **Dateiformate:** Word, Excel und andere Formate liefert `onedrive_download` nur als Metadaten mit Weblink.
 - **Ältere Elemente:** Manche ältere OneDrive-Elemente findet Microsoft über den Pfad nicht; die Tools suchen sie
   dann im übergeordneten Ordner und nehmen nur einen eindeutigen Treffer.

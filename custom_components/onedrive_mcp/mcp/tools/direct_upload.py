@@ -1,4 +1,4 @@
-"""``onedrive_request_upload_token`` (ORGANIZE, M8): Einmal-Token für den Direkt-Upload ausgeben (D46, D48, D49).
+"""``onedrive_upload_local_file`` (ORGANIZE, M8): Einmal-Token für den Direkt-Upload ausgeben (D46, D48, D49).
 
 Die Datei geht nicht durch den Chat: Claude fordert hier ein Token für einen Zielordner an und schickt die Datei dann aus
 seiner Arbeitsumgebung per HTTPS an den Upload-Endpunkt (``upload_http.py``). Dieses Tool lädt selbst nichts hoch.
@@ -27,14 +27,27 @@ from ...const import (
     HEADER_UPLOAD_TOKEN,
     Permission,
 )
-from ...direct_upload import ALLOWED_TYPES
+from ...file_types import allowed_extensions, allowed_groups
 from ..protocol import REQUEST_USER, Tool, ToolResult
 from ..registry import ToolContext, ToolSpec
 from .common import ITEM_SELECT, ArgumentError, check_keys, item_path, lookup_item, tool_error
 from .download import limit_mb
 from .two_step import TOKEN_SCHEMA, TWO_STEP, Plan, run_two_step
 
-NAME: Final = "onedrive_request_upload_token"
+NAME: Final = "onedrive_upload_local_file"
+TITLE: Final = "Upload a local file to OneDrive"
+# D51: erste Wahl für jede Datei, die in der Arbeitsumgebung schon als Datei vorliegt; Abgrenzung zu onedrive_write_file.
+DESCRIPTION: Final = (
+    "First choice for any file that already exists in your working environment: photos, scans, PDFs, Office files "
+    "(.docx, .xlsx, .pptx), OpenDocument files (.odt, .ods, .odp), text files (.txt, .md, .csv, .tsv, .json) and, if "
+    "enabled, audio/video (.mp3, .m4a, .mp4, .mov). Never encode such a file as Base64 for onedrive_write_file. "
+    "This tool returns a one-time upload address; then send the file from your working environment by HTTPS POST to the "
+    "returned url with the returned headers and the raw bytes as body, so the file never passes through the chat. "
+    "Target: any existing folder. The preview lists the extensions allowed right now (the person can switch groups off). "
+    "Not accepted: programs and scripts, Office files with macros, old .doc/.xls/.ppt, HTML, SVG and archives. The "
+    "extension must match the content. An existing name gets a free variant, nothing is overwritten (to replace a file, "
+    f"use onedrive_write_file with overwrite=true). {TWO_STEP}"
+)
 FOLDER_SELECT: Final = f"{ITEM_SELECT},parentReference,root"
 MEBIBYTE: Final = 1024 * 1024
 
@@ -91,11 +104,12 @@ def _build(context: ToolContext) -> Tool:
             options = context.options()
             max_bytes = direct_upload_max_bytes(options)
             minutes = upload_token_ttl_minutes(options)
+            extensions = allowed_extensions(allowed_groups(options))
             preview = {
                 "action": "request_upload_token",
                 "destination": target,
                 "max_bytes": max_bytes,
-                "allowed_types": list(ALLOWED_TYPES),
+                "allowed_extensions": extensions,
                 "if_name_exists": "OneDrive picks a free name (nothing is overwritten)",
                 "token_valid_minutes": minutes,
             }
@@ -113,7 +127,7 @@ def _build(context: ToolContext) -> Tool:
                         "body": "the raw file bytes (not Base64, not multipart)",
                         "destination": target,
                         "max_bytes": max_bytes,
-                        "allowed_types": list(ALLOWED_TYPES),
+                        "allowed_extensions": extensions,
                         "expires_in_seconds": minutes * 60,
                     },
                     "example": (
@@ -135,14 +149,8 @@ def _build(context: ToolContext) -> Tool:
 
     return Tool(
         name=NAME,
-        title="Request a direct upload to OneDrive",
-        description=(
-            "Get a one-time upload address for a file that should go to an OneDrive folder without passing through the "
-            "chat (photos, scans, PDFs). Then send the file from your working environment by HTTPS POST to the returned "
-            "url with the returned headers and the raw bytes as body. Any existing folder; only images (JPEG, PNG, WebP, "
-            "GIF, HEIC) and PDFs; the file extension must match the content; an existing name gets a "
-            f"free variant, nothing is overwritten. {TWO_STEP}"
-        ),
+        title=TITLE,
+        description=DESCRIPTION,
         input_schema={
             "type": "object",
             "properties": {
